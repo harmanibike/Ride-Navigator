@@ -89,7 +89,7 @@ private fun RideNavigatorScreen() {
                 0 -> HomeScreen(settings, onOpenMap = { selectedTab = 1 })
                 1 -> MapScreen(mapMode = settings.mapMode)
                 2 -> SimpleScreen("Rencanakan rute", "Pilih titik awal dan tujuan. Mesin routing sepeda akan ditambahkan pada tahap berikutnya.")
-                3 -> SimpleScreen("Riwayat perjalanan", "Perjalanan yang direkam akan tersimpan secara lokal di perangkat.")
+                3 -> RideHistoryScreen()
                 else -> SettingsScreen(
                     settings = settings,
                     onBikeSelected = { scope.launch { repository.saveBikeType(it.name) } },
@@ -131,7 +131,7 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
         val granted = result[android.Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             result[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (granted) {
-            ContextCompat.startForegroundService(context, Intent(context, RideTrackingService::class.java).setAction(RideTrackingService.ACTION_START))
+            ContextCompat.startForegroundService(context, Intent(context, RideTrackingService::class.java).putExtra(RideTrackingService.EXTRA_BIKE_TYPE, settings.bikeType).setAction(RideTrackingService.ACTION_START))
             recording = true
         }
     }
@@ -198,6 +198,39 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
         Button(onClick = onOpenMap, modifier = Modifier.fillMaxWidth()) { Text("Buka peta") }
         Text("Perekaman GPS berjalan dengan notifikasi saat layar mati. Pastikan izin lokasi diberikan dan GPS perangkat aktif.")
         Text("Catatan: penyimpanan riwayat perjalanan dan sinkronisasi Health Connect akan ditambahkan pada tahap berikutnya.", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun RideHistoryScreen() {
+    val context = LocalContext.current
+    val app = context.applicationContext as RideNavigatorApp
+    val rides by app.database.rideDao().observeAll().collectAsState(initial = emptyList())
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Text("Riwayat perjalanan", style = MaterialTheme.typography.headlineMedium)
+            Text("${rides.size} perjalanan tersimpan di perangkat")
+        }
+        if (rides.isEmpty()) {
+            item { Text("Belum ada perjalanan. Mulai bersepeda dari halaman Beranda, lalu tekan Selesai untuk menyimpan.") }
+        }
+        items(rides) { ride ->
+            Card {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(ride.title, style = MaterialTheme.typography.titleMedium)
+                    Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(ride.startedAt)))
+                    Text("Sepeda: ${ride.bikeType}")
+                    Text("Jarak: ${"%.2f".format(ride.distanceMeters / 1000.0)} km")
+                    val h = ride.durationSeconds / 3600
+                    val m = (ride.durationSeconds % 3600) / 60
+                    val sec = ride.durationSeconds % 60
+                    Text("Durasi: ${"%02d:%02d:%02d".format(h, m, sec)}")
+                }
+            }
+        }
     }
 }
 
