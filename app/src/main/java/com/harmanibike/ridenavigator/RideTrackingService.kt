@@ -137,10 +137,17 @@ class RideTrackingService : Service(), LocationListener {
     }
 
     private fun resumeRide() {
-        if (!isPaused) return
-        pausedTotal += SystemClock.elapsedRealtime() - pausedAt
-        isPaused = false
-        if (autoPaused) { autoPausedTotal += SystemClock.elapsedRealtime() - autoPausedAt; autoPaused = false; autoPausedAt = 0L }
+        if (!isPaused && !autoPaused) return
+        val now = SystemClock.elapsedRealtime()
+        if (isPaused) {
+            pausedTotal += now - pausedAt
+            isPaused = false
+        }
+        if (autoPaused) {
+            autoPausedTotal += now - autoPausedAt
+            autoPaused = false
+            autoPausedAt = 0L
+        }
         slowSince = 0L
         lastLocation = null
         requestGps()
