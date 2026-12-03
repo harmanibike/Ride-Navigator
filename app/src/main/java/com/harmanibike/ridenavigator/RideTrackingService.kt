@@ -1,0 +1,159 @@
+package com.harmanibike.ridenavigator
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Intent
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Build
+import android.os.IBinder
+import android.os.SystemClock
+import androidx.core.app.NotificationCompat
+import kotlin.math.roundToInt
+
+class RideTrackingService : Service(), LocationListener {
+    companion object {
+        const val ACTION_START = "com.harmanibike.ridenavigator.START"
+        const val ACTION_PAUSE = "com.harmanibike.ridenavigator.PAUSE"
+        const val ACTION_RESUME = "com.harmanibike.ridenavigator.RESUME"
+        const val ACTION_STOP = "com.harmanibike.ridenavigator.STOP"
+        const val ACTION_UPDATE = "com.harmanibike.ridenavigator.UPDATE"
+        const val EXTRA_SPEED = "speed_kmh"
+        const val EXTRA_DISTANCE = "distance_m"
+        const val EXTRA_ELAPSED = "elapsed_ms"
+        const val EXTRA_PAUSED = "paused"
+        private const val CHANNEL_ID = "ride_tracking"
+        private const val NOTIFICATION_ID = 41
+    }
+
+    private lateinit var locationManager: LocationManager
+    private var lastLocation: Location? = null
+    private var distanceMeters = 0.0
+    private var speedKmh = 0.0
+    private var startedAt = 0L
+    private var pausedAt = 0L
+    private var pausedTotal = 0L
+    private var isPaused = false
+
+    override fun onCreate() {
+        super.onCreate()
+        locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
+        createChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START -> startRide()
+            ACTION_PAUSE -> pauseRide()
+            ACTION_RESUME -> resumeRide()
+            ACTION_STOP -> stopRide()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun startRide() {
+        if (startedAt == 0L) startedAt = SystemClock.elapsedRealtime()
+        startForeground(NOTIFICATION_ID, notification("Mencatat perjalanan"))
+        requestGps()
+        publish()
+    }
+
+    private fun requestGps() {
+        if (isPaused) return
+        try {
+            if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                stopSelf()
+                return
+            }
+            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 2f, this)
+        } catch (_: Exception) {
+            stopSelf()
+        }
+    }
+
+    override fun onLocationChanged(location: Location) {
+        if (isPaused || location.accuracy > 25f) return
+        val previous = lastLocation
+        if (previous != null) {
+            val segment = previous.distanceTo(location).toDouble()
+            val seconds = (location.time - previous.time) / 1000.0
+            if (segment in 1.5..100.0 && seconds in 0.5..30.0) {
+                distanceMeters += segment
+            }
+        }
+        lastLocation = location
+        speedKmh = if (location.hasSpeed() && location.speed >= 0f) location.speed * 3.6 else 0.0
+        publish()
+        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(NOTIFICATION_ID, notification("Kecepatan %.1f km/jam • Jarak %.2f km".format(speedKmh, distanceMeters / 1000.0)))
+    }
+
+    private fun pauseRide() {
+        if (startedAt == 0L || isPaused) return
+        isPaused = true
+        pausedAt = SystemClock.elapsedRealtime()
+        locationManager.removeUpdates(this)
+        speedKmh = 0.0
+        publish()
+    }
+
+    private fun resumeRide() {
+        if (!isPaused) return
+        pausedTotal += SystemClock.elapsedRealtime() - pausedAt
+        isPaused = false
+        lastLocation = null
+        requestGps()
+        publish()
+    }
+
+    private fun stopRide() {
+        locationManager.removeUpdates(this)
+        publish()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun publish() {
+        val now = SystemClock.elapsedRealtime()
+        val elapsed = if (startedAt == 0L) 0L else now - startedAt - pausedTotal -
+            if (isPaused) now - pausedAt else 0L
+        sendBroadcast(Intent(ACTION_UPDATE).setPackage(packageName).apply {
+            putExtra(EXTRA_SPEED, speedKmh)
+            putExtra(EXTRA_DISTANCE, distanceMeters)
+            putExtra(EXTRA_ELAPSED, elapsed.coerceAtLeast(0L))
+            putExtra(EXTRA_PAUSED, isPaused)
+        })
+    }
+
+    private fun notification(message: String): Notification =
+        NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setContentTitle("Ride Navigator")
+            .setContentText(message)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(CHANNEL_ID, "Perekaman perjalanan", NotificationManager.IMPORTANCE_LOW)
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
+        }
+    }
+
+    override fun onProviderEnabled(provider: String) = Unit
+    override fun onProviderDisabled(provider: String) { speedKmh = 0.0; publish() }
+    @Deprecated("Deprecated in Android")
+    override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
+
+    override fun onDestroy() {
+        locationManager.removeUpdates(this)
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}
