@@ -3,7 +3,6 @@ package com.harmanibike.ridenavigator.data
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import javax.xml.stream.XMLOutputFactory
 
 object GpxExporter {
     fun create(ride: RideEntity, points: List<RidePointEntity>): String {
