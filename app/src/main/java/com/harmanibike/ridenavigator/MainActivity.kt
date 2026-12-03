@@ -114,6 +114,7 @@ private fun RideNavigatorScreen() {
 private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
     val context = LocalContext.current
     var speed by remember { mutableDoubleStateOf(0.0) }
+    var gpsAccuracy by remember { mutableDoubleStateOf(0.0) }
     var distance by remember { mutableDoubleStateOf(0.0) }
     var elapsed by remember { mutableLongStateOf(0L) }
     var paused by remember { mutableStateOf(false) }
@@ -124,6 +125,7 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
             override fun onReceive(ctx: Context?, intent: Intent?) {
                 if (intent?.action != RideTrackingService.ACTION_UPDATE) return
                 speed = intent.getDoubleExtra(RideTrackingService.EXTRA_SPEED, 0.0)
+                gpsAccuracy = intent.getFloatExtra(RideTrackingService.EXTRA_ACCURACY, 0f).toDouble()
                 distance = intent.getDoubleExtra(RideTrackingService.EXTRA_DISTANCE, 0.0)
                 elapsed = intent.getLongExtra(RideTrackingService.EXTRA_ELAPSED, 0L)
                 paused = intent.getBooleanExtra(RideTrackingService.EXTRA_PAUSED, false)
@@ -165,6 +167,14 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("SPEEDOMETER GPS", style = MaterialTheme.typography.labelLarge)
+                val gpsQuality = when {
+                    gpsAccuracy <= 0.0 -> "Menunggu sinyal GPS"
+                    gpsAccuracy <= 5.0 -> "Sangat baik"
+                    gpsAccuracy <= 10.0 -> "Baik"
+                    gpsAccuracy <= 20.0 -> "Cukup"
+                    else -> "Lemah"
+                }
+                Text(if (gpsAccuracy > 0.0) "Akurasi GPS: ±${"%.1f".format(gpsAccuracy)} m • $gpsQuality" else gpsQuality, style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = androidx.compose.ui.Alignment.Bottom) {
                     Text("%.1f".format(speed), style = MaterialTheme.typography.displayLarge)
                     Text(" km/jam", modifier = Modifier.padding(bottom = 10.dp))
