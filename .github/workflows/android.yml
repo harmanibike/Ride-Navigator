@@ -25,7 +25,7 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build optimized debug APKs
+      - name: Build optimized arm64-v8a debug APK
         run: gradle --no-daemon assembleDebug
 
       - name: Report APK sizes
@@ -37,9 +37,9 @@ jobs:
               echo "$apk : $size"
             done
 
-      - name: Upload APK variants
+      - name: Upload arm64-v8a APK
         uses: actions/upload-artifact@v4
         with:
-          name: ride-navigator-lite-debug-apks
+          name: ride-navigator-arm64-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
