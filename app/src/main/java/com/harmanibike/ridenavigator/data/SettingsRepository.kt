@@ -42,6 +42,10 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.mapMode] = value }
     }
 
+    suspend fun saveRouteMode(value: String) {
+        context.dataStore.edit { it[Keys.routeMode] = value }
+    }
+
     suspend fun saveVoiceEnabled(value: Boolean) {
         context.dataStore.edit { it[Keys.voiceEnabled] = value }
     }
