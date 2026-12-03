@@ -13,6 +13,8 @@ import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.launch
+import com.harmanibike.ridenavigator.data.RidePointEntity
+import androidx.room.withTransaction
 
 class RideTrackingService : Service(), LocationListener {
     companion object {
@@ -40,6 +42,7 @@ class RideTrackingService : Service(), LocationListener {
     private var isPaused = false
     private var bikeType = "MTB"
     private var rideStartedAt = System.currentTimeMillis()
+    private val recordedPoints = mutableListOf<RidePointEntity>()
 
     override fun onCreate() {
         super.onCreate()
@@ -89,6 +92,16 @@ class RideTrackingService : Service(), LocationListener {
             }
         }
         lastLocation = location
+        recordedPoints.add(
+            RidePointEntity(
+                rideId = 0L,
+                latitude = location.latitude,
+                longitude = location.longitude,
+                altitudeMeters = if (location.hasAltitude()) location.altitude else 0.0,
+                accuracyMeters = location.accuracy,
+                recordedAt = location.time
+            )
+        )
         speedKmh = if (location.hasSpeed() && location.speed >= 0f) location.speed * 3.6 else 0.0
         publish()
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
@@ -121,14 +134,25 @@ class RideTrackingService : Service(), LocationListener {
         val finalDistance = distanceMeters
         val finalBikeType = bikeType
         val finalStartedAt = rideStartedAt
+        val finalPoints = recordedPoints.toList()
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             try {
                 if (duration > 0L && finalDistance >= 10.0) {
                     val app = application as RideNavigatorApp
-                    app.database.rideDao().insert(com.harmanibike.ridenavigator.data.RideEntity(
-                        title = "Bersepeda", bikeType = finalBikeType, distanceMeters = finalDistance,
-                        durationSeconds = duration, elevationGainMeters = 0.0, startedAt = finalStartedAt
-                    ))
+                    app.database.withTransaction {
+                        val rideId = app.database.rideDao().insert(
+                            com.harmanibike.ridenavigator.data.RideEntity(
+                                title = "Bersepeda",
+                                bikeType = finalBikeType,
+                                distanceMeters = finalDistance,
+                                durationSeconds = duration,
+                                elevationGainMeters = 0.0,
+                                startedAt = finalStartedAt
+                            )
+                        )
+                        val points = finalPoints.map { it.copy(id = 0L, rideId = rideId) }
+                        if (points.isNotEmpty()) app.database.rideDao().insertPoints(points)
+                    }
                 }
             } finally {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
