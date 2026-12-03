@@ -96,7 +96,7 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Siap untuk bersepeda?", style = MaterialTheme.typography.titleLarge)
-                Text("Profil aktif: ${BikeType.valueOfOrDefault(settings.bikeType).displayName}")
+                Text("Profil aktif: ${parseBikeType(settings.bikeType).displayName}")
                 Button(onClick = onOpenMap) { Text("Buka peta") }
             }
         }
@@ -199,7 +199,5 @@ private fun SimpleScreen(title: String, message: String) {
     }
 }
 
-private fun BikeType.CompanionPlaceholder() = Unit
-
-private fun BikeType.valueOfOrDefault(value: String): BikeType =
-    entries.firstOrNull { it.name == value } ?: BikeType.MTB
+private fun parseBikeType(value: String): BikeType =
+    BikeType.entries.firstOrNull { it.name == value } ?: BikeType.MTB
