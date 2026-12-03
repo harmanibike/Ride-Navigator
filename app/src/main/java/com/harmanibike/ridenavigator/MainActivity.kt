@@ -284,6 +284,7 @@ private fun WeeklyActivityCard(rides: List<com.harmanibike.ridenavigator.data.Ri
     val totalDistance = weeklyRides.sumOf { it.distanceMeters }
     val totalElevation = weeklyRides.sumOf { it.elevationGainMeters }
     val maxDistance = dailyDistances.maxOfOrNull { it.second }?.coerceAtLeast(1.0) ?: 1.0
+    val emptyBarColor = MaterialTheme.colorScheme.surfaceVariant
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
@@ -319,7 +320,7 @@ private fun WeeklyActivityCard(rides: List<com.harmanibike.ridenavigator.data.Ri
                     val left = index * slot + (slot - barWidth) / 2f
                     drawRoundRect(
                         color = if (entry.second > 0.0) androidx.compose.ui.graphics.Color(0xFFFF5A1F)
-                            else MaterialTheme.colorScheme.surfaceVariant,
+                            else emptyBarColor,
                         topLeft = androidx.compose.ui.geometry.Offset(left, size.height - 18f - barHeight),
                         size = androidx.compose.ui.geometry.Size(barWidth, barHeight.coerceAtLeast(3f)),
                         cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f)
