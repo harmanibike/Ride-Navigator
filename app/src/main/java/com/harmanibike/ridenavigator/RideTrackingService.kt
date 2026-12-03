@@ -27,6 +27,7 @@ class RideTrackingService : Service(), LocationListener {
         const val EXTRA_DISTANCE = "distance_m"
         const val EXTRA_ELAPSED = "elapsed_ms"
         const val EXTRA_PAUSED = "paused"
+        const val EXTRA_ACCURACY = "gps_accuracy_m"
         const val EXTRA_BIKE_TYPE = "bike_type"
         private const val CHANNEL_ID = "ride_tracking"
         private const val NOTIFICATION_ID = 41
@@ -36,6 +37,7 @@ class RideTrackingService : Service(), LocationListener {
     private var lastLocation: Location? = null
     private var distanceMeters = 0.0
     private var speedKmh = 0.0
+    private var accuracyMeters = 0f
     private var maxSpeedKmh = 0.0
     private var elevationGainMeters = 0.0
     private var startedAt = 0L
@@ -81,14 +83,17 @@ class RideTrackingService : Service(), LocationListener {
                 stopSelf()
                 return
             }
-            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 2f, this)
+            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this)
         } catch (_: Exception) {
             stopSelf()
         }
     }
 
     override fun onLocationChanged(location: Location) {
-        if (isPaused || location.accuracy > 25f) return
+        if (isPaused) return
+        val fixAgeNanos = SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos
+        if (fixAgeNanos > 10_000_000_000L || location.accuracy <= 0f || location.accuracy > 25f) return
+        accuracyMeters = location.accuracy
         val previous = lastLocation
         speedKmh = if (location.hasSpeed() && location.speed >= 0f) location.speed * 3.6 else 0.0
         if (!autoPaused) maxSpeedKmh = maxOf(maxSpeedKmh, speedKmh)
@@ -113,8 +118,9 @@ class RideTrackingService : Service(), LocationListener {
         }
         if (previous != null && !autoPaused) {
             val segment = previous.distanceTo(location).toDouble()
-            val seconds = (location.time - previous.time) / 1000.0
-            if (segment in 1.5..100.0 && seconds in 0.5..30.0) distanceMeters += segment
+            val seconds = (location.elapsedRealtimeNanos - previous.elapsedRealtimeNanos) / 1_000_000_000.0
+            val segmentSpeed = if (seconds > 0.0) segment / seconds else Double.POSITIVE_INFINITY
+            if (segment in 1.5..100.0 && seconds in 0.5..30.0 && segmentSpeed <= 45.0) distanceMeters += segment
         }
         lastLocation = location
         val lastRecordedAt = recordedPoints.lastOrNull()?.recordedAt ?: 0L
@@ -210,6 +216,7 @@ class RideTrackingService : Service(), LocationListener {
             putExtra(EXTRA_DISTANCE, distanceMeters)
             putExtra(EXTRA_ELAPSED, elapsed.coerceAtLeast(0L))
             putExtra(EXTRA_PAUSED, isPaused || autoPaused)
+            putExtra(EXTRA_ACCURACY, accuracyMeters)
         })
     }
 
