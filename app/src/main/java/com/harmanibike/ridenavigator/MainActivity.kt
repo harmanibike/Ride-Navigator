@@ -115,6 +115,7 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
     val context = LocalContext.current
     var speed by remember { mutableDoubleStateOf(0.0) }
     var gpsAccuracy by remember { mutableDoubleStateOf(0.0) }
+    var gpsReady by remember { mutableStateOf(false) }
     var distance by remember { mutableDoubleStateOf(0.0) }
     var elapsed by remember { mutableLongStateOf(0L) }
     var paused by remember { mutableStateOf(false) }
@@ -126,6 +127,7 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
                 if (intent?.action != RideTrackingService.ACTION_UPDATE) return
                 speed = intent.getDoubleExtra(RideTrackingService.EXTRA_SPEED, 0.0)
                 gpsAccuracy = intent.getFloatExtra(RideTrackingService.EXTRA_ACCURACY, 0f).toDouble()
+                gpsReady = intent.getBooleanExtra(RideTrackingService.EXTRA_GPS_READY, false)
                 distance = intent.getDoubleExtra(RideTrackingService.EXTRA_DISTANCE, 0.0)
                 elapsed = intent.getLongExtra(RideTrackingService.EXTRA_ELAPSED, 0L)
                 paused = intent.getBooleanExtra(RideTrackingService.EXTRA_PAUSED, false)
@@ -153,6 +155,7 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
         val missing = permissions.filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isEmpty()) {
             ContextCompat.startForegroundService(context, Intent(context, RideTrackingService::class.java).putExtra(RideTrackingService.EXTRA_BIKE_TYPE, settings.bikeType).setAction(RideTrackingService.ACTION_START))
+            gpsReady = false
             recording = true
         } else permissionLauncher.launch(missing.toTypedArray())
     }
@@ -175,6 +178,14 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
                     else -> "Lemah"
                 }
                 Text(if (gpsAccuracy > 0.0) "Akurasi GPS: ±${"%.1f".format(gpsAccuracy)} m • $gpsQuality" else gpsQuality, style = MaterialTheme.typography.bodySmall)
+                if (recording) {
+                    Text(
+                        if (gpsReady) "GPS stabil • titik jalur mulai direkam"
+                        else "Kalibrasi GPS: tunggu 3 titik stabil (akurasi ≤15 m)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (gpsReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                    )
+                }
                 Row(verticalAlignment = androidx.compose.ui.Alignment.Bottom) {
                     Text("%.1f".format(speed), style = MaterialTheme.typography.displayLarge)
                     Text(" km/jam", modifier = Modifier.padding(bottom = 10.dp))
@@ -205,6 +216,8 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
                                 context.startService(Intent(context, RideTrackingService::class.java).setAction(RideTrackingService.ACTION_STOP))
                                 recording = false
                                 paused = false
+                                gpsReady = false
+                                gpsAccuracy = 0.0
                                 speed = 0.0
                             },
                             modifier = Modifier.weight(1f)
