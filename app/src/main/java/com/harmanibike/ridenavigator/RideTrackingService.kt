@@ -36,6 +36,8 @@ class RideTrackingService : Service(), LocationListener {
     private var lastLocation: Location? = null
     private var distanceMeters = 0.0
     private var speedKmh = 0.0
+    private var maxSpeedKmh = 0.0
+    private var elevationGainMeters = 0.0
     private var startedAt = 0L
     private var pausedAt = 0L
     private var pausedTotal = 0L
@@ -89,6 +91,11 @@ class RideTrackingService : Service(), LocationListener {
         if (isPaused || location.accuracy > 25f) return
         val previous = lastLocation
         speedKmh = if (location.hasSpeed() && location.speed >= 0f) location.speed * 3.6 else 0.0
+        if (!autoPaused) maxSpeedKmh = maxOf(maxSpeedKmh, speedKmh)
+        if (previous != null && previous.hasAltitude() && location.hasAltitude()) {
+            val climb = location.altitude - previous.altitude
+            if (climb in 0.5..20.0) elevationGainMeters += climb
+        }
         val nowElapsed = SystemClock.elapsedRealtime()
         if (speedKmh < 2.0) {
             if (slowSince == 0L) slowSince = nowElapsed
@@ -161,6 +168,8 @@ class RideTrackingService : Service(), LocationListener {
         val duration = (now - startedAt - pausedTotal - autoPausedTotal - (if (isPaused) now - pausedAt else 0L) - (if (autoPaused) now - autoPausedAt else 0L)).coerceAtLeast(0L) / 1000L
         val finalDistance = distanceMeters
         val finalBikeType = bikeType
+        val finalMaxSpeed = maxSpeedKmh
+        val finalElevationGain = elevationGainMeters
         val finalStartedAt = rideStartedAt
         val finalPoints = recordedPoints.toList()
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
@@ -174,8 +183,9 @@ class RideTrackingService : Service(), LocationListener {
                                 bikeType = finalBikeType,
                                 distanceMeters = finalDistance,
                                 durationSeconds = duration,
-                                elevationGainMeters = 0.0,
-                                startedAt = finalStartedAt
+                                elevationGainMeters = finalElevationGain,
+                                startedAt = finalStartedAt,
+                                maxSpeedKmh = finalMaxSpeed
                             )
                         )
                         val points = finalPoints.map { it.copy(id = 0L, rideId = rideId) }
