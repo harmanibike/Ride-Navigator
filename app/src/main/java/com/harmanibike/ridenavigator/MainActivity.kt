@@ -14,7 +14,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.harmanibike.ridenavigator.data.GpxExporter
+import com.harmanibike.ridenavigator.data.RidePointEntity
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +50,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Stroke
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.harmanibike.ridenavigator.data.RideSettings
@@ -233,26 +239,75 @@ private fun RideHistoryScreen() {
         }
         if (rides.isEmpty()) item { Text("Belum ada perjalanan. Mulai bersepeda dari halaman Beranda, lalu tekan Selesai untuk menyimpan.") }
         items(rides) { ride ->
+            var expanded by remember(ride.id) { mutableStateOf(false) }
+            var routePoints by remember(ride.id) { mutableStateOf(emptyList<RidePointEntity>()) }
+            LaunchedEffect(expanded, ride.id) {
+                if (expanded && routePoints.isEmpty()) {
+                    routePoints = withContext(Dispatchers.IO) {
+                        app.database.rideDao().getPoints(ride.id)
+                    }
+                }
+            }
             Card {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text(ride.title, style = MaterialTheme.typography.titleMedium)
                     Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(ride.startedAt)))
                     Text("Sepeda: ${ride.bikeType}")
                     Text("Jarak: ${"%.2f".format(ride.distanceMeters / 1000.0)} km")
                     val averageSpeed = if (ride.durationSeconds > 0) (ride.distanceMeters / ride.durationSeconds) * 3.6 else 0.0
-                    Text("Kecepatan rata-rata: ${"%.1f".format(averageSpeed)} km/jam")
-                    Text("Kecepatan maksimum: ${"%.1f".format(ride.maxSpeedKmh)} km/jam")
-                    Text("Tanjakan terkumpul: ${"%.0f".format(ride.elevationGainMeters)} m")
+                    Text("Rata-rata: ${"%.1f".format(averageSpeed)} km/jam  •  Maksimum: ${"%.1f".format(ride.maxSpeedKmh)} km/jam")
+                    Text("Tanjakan: ${"%.0f".format(ride.elevationGainMeters)} m")
                     val h = ride.durationSeconds / 3600
                     val m = (ride.durationSeconds % 3600) / 60
                     val sec = ride.durationSeconds % 60
-                    Text("Durasi: ${"%02d:%02d:%02d".format(h, m, sec)}")
-                    Button(onClick = { exportRideId = ride.id; exportLauncher.launch("ride_${ride.id}.gpx") }) { Text("Ekspor GPX") }
+                    Text("Durasi aktif: ${"%02d:%02d:%02d".format(h, m, sec)}")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { expanded = !expanded }) {
+                            Text(if (expanded) "Tutup detail" else "Detail jalur")
+                        }
+                        Button(onClick = { exportRideId = ride.id; exportLauncher.launch("ride_${ride.id}.gpx") }) {
+                            Text("Ekspor GPX")
+                        }
+                    }
+                    if (expanded) {
+                        if (routePoints.size >= 2) {
+                            RideRoutePreview(routePoints)
+                            Text("${routePoints.size} titik GPS direkam")
+                            val start = routePoints.first()
+                            val end = routePoints.last()
+                            Text("Mulai: ${"%.5f".format(start.latitude)}, ${"%.5f".format(start.longitude)}")
+                            Text("Selesai: ${"%.5f".format(end.latitude)}, ${"%.5f".format(end.longitude)}")
+                        } else {
+                            Text("Belum ada cukup titik GPS untuk menggambar jalur.")
+                        }
+                    }
                 }
             }
         }
     }
 }
+@Composable
+private fun RideRoutePreview(points: List<RidePointEntity>) {
+    val routeColor = MaterialTheme.colorScheme.primary
+    Canvas(modifier = Modifier.fillMaxWidth().height(150.dp)) {
+        if (points.size < 2) return@Canvas
+        val minLat = points.minOf { it.latitude }
+        val maxLat = points.maxOf { it.latitude }
+        val minLon = points.minOf { it.longitude }
+        val maxLon = points.maxOf { it.longitude }
+        val latSpan = (maxLat - minLat).coerceAtLeast(0.000001)
+        val lonSpan = (maxLon - minLon).coerceAtLeast(0.000001)
+        val inset = 12f
+        val path = Path()
+        points.forEachIndexed { index, point ->
+            val x = inset + ((point.longitude - minLon) / lonSpan).toFloat() * (size.width - inset * 2)
+            val y = size.height - inset - ((point.latitude - minLat) / latSpan).toFloat() * (size.height - inset * 2)
+            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        drawPath(path, color = routeColor, style = Stroke(width = 5f, cap = StrokeCap.Round))
+    }
+}
+
 @Composable
 private fun FeatureCard(title: String, description: String) {
     Card {
