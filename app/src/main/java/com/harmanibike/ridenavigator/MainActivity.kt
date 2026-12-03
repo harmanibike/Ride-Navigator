@@ -1,6 +1,8 @@
 package com.harmanibike.ridenavigator
 
 import android.os.Bundle
+import android.net.Uri
+import android.widget.Toast
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -14,6 +16,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.harmanibike.ridenavigator.data.GpxExporter
+import com.harmanibike.ridenavigator.data.RideBackupManager
 import com.harmanibike.ridenavigator.data.RidePointEntity
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.Canvas
@@ -28,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -38,6 +42,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -374,6 +379,31 @@ private fun SettingsScreen(
     onMapModeSelected: (String) -> Unit,
     onVoiceChanged: (Boolean) -> Unit
 ) {
+    val context = LocalContext.current
+    val app = context.applicationContext as RideNavigatorApp
+    val repository = remember(context) { SettingsRepository(context) }
+    val scope = rememberCoroutineScope()
+    var pendingBackupUri by remember { mutableStateOf<Uri?>(null) }
+
+    val backupExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    RideBackupManager.exportBackup(context, uri, app.database, settings)
+                }
+            }.onSuccess { count ->
+                Toast.makeText(context, "Backup berhasil: $count perjalanan.", Toast.LENGTH_LONG).show()
+            }.onFailure { error ->
+                Toast.makeText(context, "Backup gagal: ${error.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    val backupImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> pendingBackupUri = uri }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -421,7 +451,50 @@ private fun SettingsScreen(
                 onClick = { onVoiceChanged(!settings.voiceEnabled) },
                 label = { Text(if (settings.voiceEnabled) "Panduan suara aktif" else "Panduan suara nonaktif") }
             )
+            Spacer(Modifier.height(12.dp))
+            Text("Backup & pemulihan", style = MaterialTheme.typography.titleMedium)
+            Text("Simpan riwayat, jalur GPS, dan pengaturan ke satu file JSON. Pemulihan menggabungkan data yang ada dan melewati perjalanan duplikat.")
+            Button(
+                onClick = { backupExportLauncher.launch("ride_navigator_backup.json") },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Buat backup") }
+            Button(
+                onClick = { backupImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Pulihkan backup") }
         }
+    }
+
+    val restoreUri = pendingBackupUri
+    if (restoreUri != null) {
+        AlertDialog(
+            onDismissRequest = { pendingBackupUri = null },
+            title = { Text("Pulihkan data backup?") },
+            text = { Text("Data perjalanan dari file akan digabungkan dengan data yang ada. Perjalanan dengan judul dan waktu mulai yang sama akan dilewati. Pengaturan aplikasi akan mengikuti file backup.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingBackupUri = null
+                    scope.launch {
+                        runCatching {
+                            withContext(Dispatchers.IO) {
+                                RideBackupManager.importBackup(context, restoreUri, app.database, repository)
+                            }
+                        }.onSuccess { result ->
+                            Toast.makeText(
+                                context,
+                                "Pemulihan selesai: ${result.restoredRides} perjalanan, ${result.restoredPoints} titik GPS. Dilewati: ${result.skippedRides}.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }.onFailure { error ->
+                            Toast.makeText(context, "Pemulihan gagal: ${error.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }) { Text("Pulihkan") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingBackupUri = null }) { Text("Batal") }
+            }
+        )
     }
 }
 
