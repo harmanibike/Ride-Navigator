@@ -1,8 +1,17 @@
 package com.harmanibike.ridenavigator
 
 import android.os.Bundle
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +33,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -90,21 +103,101 @@ private fun RideNavigatorScreen() {
 
 @Composable
 private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Ride Navigator", style = MaterialTheme.typography.headlineMedium)
-        Text("Temukan rute, jelajahi jalan, dan catat perjalanan sepeda Anda.")
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Siap untuk bersepeda?", style = MaterialTheme.typography.titleLarge)
-                Text("Profil aktif: ${parseBikeType(settings.bikeType).displayName}")
-                Button(onClick = onOpenMap) { Text("Buka peta") }
+    val context = LocalContext.current
+    var speed by remember { mutableDoubleStateOf(0.0) }
+    var distance by remember { mutableDoubleStateOf(0.0) }
+    var elapsed by remember { mutableLongStateOf(0L) }
+    var paused by remember { mutableStateOf(false) }
+    var recording by remember { mutableStateOf(false) }
+
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                if (intent?.action != RideTrackingService.ACTION_UPDATE) return
+                speed = intent.getDoubleExtra(RideTrackingService.EXTRA_SPEED, 0.0)
+                distance = intent.getDoubleExtra(RideTrackingService.EXTRA_DISTANCE, 0.0)
+                elapsed = intent.getLongExtra(RideTrackingService.EXTRA_ELAPSED, 0L)
+                paused = intent.getBooleanExtra(RideTrackingService.EXTRA_PAUSED, false)
+                recording = true
             }
         }
-        Text("Fitur utama", style = MaterialTheme.typography.titleMedium)
-        FeatureCard("Navigasi sepeda", "Peta dan panduan suara untuk perjalanan.")
-        FeatureCard("Rekam perjalanan", "Simpan jarak, durasi, dan elevasi.")
-        FeatureCard("Jelajah offline", "Gunakan peta wilayah yang sudah diunduh.")
-        Text("Mode peta: ${settings.mapMode}", style = MaterialTheme.typography.labelLarge)
+        ContextCompat.registerReceiver(context, receiver, IntentFilter(RideTrackingService.ACTION_UPDATE), ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val granted = result[android.Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            result[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            ContextCompat.startForegroundService(context, Intent(context, RideTrackingService::class.java).setAction(RideTrackingService.ACTION_START))
+            recording = true
+        }
+    }
+
+    fun startRecording() {
+        val permissions = mutableListOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (Build.VERSION.SDK_INT >= 33) permissions.add(android.Manifest.permission.POST_NOTIFICATIONS)
+        val missing = permissions.filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) {
+            ContextCompat.startForegroundService(context, Intent(context, RideTrackingService::class.java).setAction(RideTrackingService.ACTION_START))
+            recording = true
+        } else permissionLauncher.launch(missing.toTypedArray())
+    }
+
+    val hours = elapsed / 3_600_000
+    val minutes = (elapsed / 60_000) % 60
+    val seconds = (elapsed / 1_000) % 60
+
+    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("Ride Navigator", style = MaterialTheme.typography.headlineMedium)
+        Text("Profil sepeda: ${parseBikeType(settings.bikeType).displayName}")
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("SPEEDOMETER GPS", style = MaterialTheme.typography.labelLarge)
+                Row(verticalAlignment = androidx.compose.ui.Alignment.Bottom) {
+                    Text("%.1f".format(speed), style = MaterialTheme.typography.displayLarge)
+                    Text(" km/jam", modifier = Modifier.padding(bottom = 10.dp))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column {
+                        Text("Jarak", style = MaterialTheme.typography.labelMedium)
+                        Text("%.2f km".format(distance / 1000.0), style = MaterialTheme.typography.titleLarge)
+                    }
+                    Column {
+                        Text("Durasi aktif", style = MaterialTheme.typography.labelMedium)
+                        Text("%02d:%02d:%02d".format(hours, minutes, seconds), style = MaterialTheme.typography.titleLarge)
+                    }
+                }
+                if (!recording) {
+                    Button(onClick = { startRecording() }, modifier = Modifier.fillMaxWidth()) { Text("Mulai bersepeda") }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                val action = if (paused) RideTrackingService.ACTION_RESUME else RideTrackingService.ACTION_PAUSE
+                                context.startService(Intent(context, RideTrackingService::class.java).setAction(action))
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text(if (paused) "Lanjutkan" else "Jeda") }
+                        Button(
+                            onClick = {
+                                context.startService(Intent(context, RideTrackingService::class.java).setAction(RideTrackingService.ACTION_STOP))
+                                recording = false
+                                paused = false
+                                speed = 0.0
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Selesai") }
+                    }
+                    Text(if (paused) "Perekaman dijeda" else "GPS sedang merekam perjalanan")
+                }
+            }
+        }
+        Button(onClick = onOpenMap, modifier = Modifier.fillMaxWidth()) { Text("Buka peta") }
+        Text("Perekaman GPS berjalan dengan notifikasi saat layar mati. Pastikan izin lokasi diberikan dan GPS perangkat aktif.")
+        Text("Catatan: penyimpanan riwayat perjalanan dan sinkronisasi Health Connect akan ditambahkan pada tahap berikutnya.", style = MaterialTheme.typography.bodySmall)
     }
 }
 
