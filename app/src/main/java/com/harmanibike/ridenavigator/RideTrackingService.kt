@@ -92,7 +92,8 @@ class RideTrackingService : Service(), LocationListener {
             }
         }
         lastLocation = location
-        recordedPoints.add(
+        val lastRecordedAt = recordedPoints.lastOrNull()?.recordedAt ?: 0L
+        if (recordedPoints.isEmpty() || location.time - lastRecordedAt >= 5_000L) recordedPoints.add(
             RidePointEntity(
                 rideId = 0L,
                 latitude = location.latitude,
