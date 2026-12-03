@@ -13,8 +13,39 @@ android {
         applicationId = "com.harmanibike.ridenavigator"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
+        resourceConfigurations += listOf("id", "en")
+    }
+
+    // Smaller APKs for real Android phone ABIs, plus a universal APK for easy testing.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = true
+        }
+    }
+
+    buildTypes {
+        debug {
+            // Keep the installable test APK compact while retaining debug signing.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
     }
 
     compileOptions {
@@ -50,11 +81,7 @@ dependencies {
     ksp("androidx.room:room-compiler:2.7.2")
 
     implementation("androidx.datastore:datastore-preferences:1.1.1")
-
-    // On-device fitness interoperability; replaces new integrations with legacy Google Fit APIs.
     implementation("androidx.health.connect:connect-client:1.1.0")
-
-    // OpenGL renderer for broad Android device compatibility.
     implementation("org.maplibre.gl:android-sdk-opengl:13.8.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
