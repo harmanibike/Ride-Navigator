@@ -12,13 +12,17 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -31,6 +35,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Alignment.Vertical
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -46,7 +52,7 @@ import org.maplibre.android.maps.MapLibreMap
 private const val MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
 
 @Composable
-fun MapScreen(mapMode: String) {
+fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -180,38 +186,63 @@ fun MapScreen(mapMode: String) {
         )
 
         Card(
-            modifier = Modifier.align(Alignment.TopStart).padding(12.dp)
+            modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 14.dp, vertical = 12.dp),
+            shape = RoundedCornerShape(22.dp)
         ) {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text("Jelajahi rute sepeda", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    if (online) "Online" else "Offline",
+                    if (online) "● Online • Peta tersedia" else "● Offline • GPS tetap aktif",
                     color = if (online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.labelLarge
+                    style = MaterialTheme.typography.labelSmall
                 )
-                Text("Mode: $mapMode", style = MaterialTheme.typography.labelSmall)
+                Text("Mode peta: $mapMode", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
-        Column(
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-            horizontalAlignment = Alignment.End
-        ) {
-            Button(onClick = {
+        Button(
+            onClick = {
                 if (!locationGranted) {
-                    permissionLauncher.launch(
-                        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-                    )
+                    permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                 } else {
                     val location = getLastKnownLocation(context)
                     if (location != null) {
                         val point = LatLng(location.latitude, location.longitude)
                         map?.clear()
                         map?.addMarker(MarkerOptions().position(point).title("Posisi sepeda"))
-                        map?.animateCamera(CameraUpdateFactory.newLatLngZoom(point, 15.0))
+                        map?.animateCamera(CameraUpdateFactory.newLatLngZoom(point, 16.0))
                     }
                 }
-            }) {
-                Text(if (locationGranted) "Lokasi saya" else "Aktifkan GPS")
+            },
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp)
+        ) {
+            Text(if (locationGranted) "◎" else "Aktifkan GPS")
+        }
+
+        Card(
+            modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
+            shape = RoundedCornerShape(24.dp)
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Siap menjelajah?", style = MaterialTheme.typography.titleMedium)
+                Text("Rekam perjalanan atau buka rute yang sudah disimpan.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(onClick = onStartRide, modifier = Modifier.weight(1f)) {
+                        Text("Mulai ride")
+                    }
+                    OutlinedButton(onClick = onOpenRoutes, modifier = Modifier.weight(1f)) {
+                        Text("Rute tersimpan")
+                    }
+                }
             }
         }
 
