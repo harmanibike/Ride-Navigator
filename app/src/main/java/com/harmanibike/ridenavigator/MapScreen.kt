@@ -43,10 +43,17 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.viewinterop.AndroidView
 import org.maplibre.android.MapLibre
 import org.maplibre.android.annotations.MarkerOptions
+import org.maplibre.android.annotations.Marker
+import org.maplibre.android.annotations.Polyline
+import org.maplibre.android.annotations.PolylineOptions
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.MapLibreMap
+import com.harmanibike.ridenavigator.data.GpxImporter
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private const val MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
 
@@ -55,6 +62,10 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
+    var currentMarker by remember { mutableStateOf<Marker?>(null) }
+    var routeLine by remember { mutableStateOf<Polyline?>(null) }
+    var savedRouteName by remember { mutableStateOf<String?>(null) }
+    var savedRoutePoints by remember { mutableStateOf(emptyList<LatLng>()) }
     var online by remember { mutableStateOf(false) }
     var locationGranted by remember {
         mutableStateOf(
@@ -63,6 +74,27 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
         )
     }
     var mapError by remember { mutableStateOf(false) }
+
+    LaunchedEffect(context) {
+        val routeData = withContext(Dispatchers.IO) {
+            val directory = File(context.filesDir, "routes")
+            directory.listFiles { file -> file.isFile && file.extension.equals("gpx", true) }
+                ?.maxByOrNull { it.lastModified() }
+                ?.let { file ->
+                    runCatching {
+                        file.inputStream().use { GpxImporter.parse(it) }
+                    }.getOrNull()
+                }
+        }
+        if (routeData != null) {
+            savedRouteName = routeData.name
+            // Bound rendering work on low-memory phones while preserving the route shape.
+            val source = routeData.points
+            val stride = (source.size / 2500).coerceAtLeast(1)
+            savedRoutePoints = source.filterIndexed { index, _ -> index % stride == 0 || index == source.lastIndex }
+                .map { LatLng(it.latitude, it.longitude) }
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -126,10 +158,24 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
             val location = getLastKnownLocation(context)
             if (location != null) {
                 val point = LatLng(location.latitude, location.longitude)
-                map?.clear()
-                map?.addMarker(MarkerOptions().position(point).title("Posisi sepeda"))
+                currentMarker?.let { map?.removeAnnotation(it) }
+                currentMarker = map?.addMarker(MarkerOptions().position(point).title("Posisi sepeda"))
                 map?.animateCamera(CameraUpdateFactory.newLatLngZoom(point, 15.0))
             }
+        }
+    }
+
+    LaunchedEffect(map, savedRoutePoints) {
+        val activeMap = map ?: return@LaunchedEffect
+        routeLine?.let { activeMap.removeAnnotation(it) }
+        routeLine = null
+        if (savedRoutePoints.size >= 2) {
+            routeLine = activeMap.addPolyline(
+                org.maplibre.android.annotations.PolylineOptions()
+                    .addAll(savedRoutePoints)
+                    .color(android.graphics.Color.rgb(255, 90, 31))
+                    .width(5f)
+            )
         }
     }
 
@@ -144,8 +190,8 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
                 override fun onLocationChanged(location: Location) {
                     if (location.accuracy <= 0f || location.accuracy > 50f) return
                     val point = LatLng(location.latitude, location.longitude)
-                    map?.clear()
-                    map?.addMarker(MarkerOptions().position(point).title("Posisi sepeda"))
+                    currentMarker?.let { map?.removeAnnotation(it) }
+                    currentMarker = map?.addMarker(MarkerOptions().position(point).title("Posisi sepeda"))
                 }
 
                 @Deprecated("Deprecated in Android")
@@ -199,6 +245,11 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
                     style = MaterialTheme.typography.labelSmall
                 )
                 Text("Mode peta: $mapMode", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    savedRouteName?.let { "Garis rute: $it" } ?: "Impor GPX untuk menampilkan garis rute",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
@@ -210,8 +261,8 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
                     val location = getLastKnownLocation(context)
                     if (location != null) {
                         val point = LatLng(location.latitude, location.longitude)
-                        map?.clear()
-                        map?.addMarker(MarkerOptions().position(point).title("Posisi sepeda"))
+                        currentMarker?.let { map?.removeAnnotation(it) }
+                        currentMarker = map?.addMarker(MarkerOptions().position(point).title("Posisi sepeda"))
                         map?.animateCamera(CameraUpdateFactory.newLatLngZoom(point, 16.0))
                     }
                 }
