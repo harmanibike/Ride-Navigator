@@ -13,8 +13,8 @@ android {
         applicationId = "com.harmanibike.ridenavigator"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     compileOptions {
@@ -45,14 +45,16 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
 
-    // Room 2.7+ supports newer Kotlin/KSP toolchains.
     implementation("androidx.room:room-runtime:2.7.2")
     implementation("androidx.room:room-ktx:2.7.2")
     ksp("androidx.room:room-compiler:2.7.2")
 
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 
-    // Map rendering; OpenGL backend favors broad device compatibility.
+    // On-device fitness interoperability; replaces new integrations with legacy Google Fit APIs.
+    implementation("androidx.health.connect:connect-client:1.1.0")
+
+    // OpenGL renderer for broad Android device compatibility.
     implementation("org.maplibre.gl:android-sdk-opengl:13.8.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
