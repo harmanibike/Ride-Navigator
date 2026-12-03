@@ -18,13 +18,14 @@ android {
         resourceConfigurations += listOf("id", "en")
     }
 
-    // Smaller APKs for real Android phone ABIs, plus a universal APK for easy testing.
+    // Build only the 64-bit ARM APK to keep the download small.
+    // Target: modern Android phones such as Redmi 14C (arm64-v8a).
     splits {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a", "armeabi-v7a")
-            isUniversalApk = true
+            include("arm64-v8a")
+            isUniversalApk = false
         }
     }
 
