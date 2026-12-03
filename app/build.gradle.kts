@@ -81,7 +81,6 @@ dependencies {
     ksp("androidx.room:room-compiler:2.7.2")
 
     implementation("androidx.datastore:datastore-preferences:1.1.1")
-    implementation("androidx.health.connect:connect-client:1.1.0")
     implementation("org.maplibre.gl:android-sdk-opengl:13.8.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
