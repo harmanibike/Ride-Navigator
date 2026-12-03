@@ -110,7 +110,7 @@ private fun RideNavigatorScreen() {
         ) {
             when (selectedTab) {
                 0 -> HomeScreen(settings, onOpenMap = { selectedTab = 1 })
-                1 -> MapScreen(mapMode = settings.mapMode)
+                1 -> MapScreen(mapMode = settings.mapMode, onStartRide = { selectedTab = 0 }, onOpenRoutes = { selectedTab = 2 })
                 2 -> ImportedRoutesScreen()
                 3 -> RideHistoryScreen()
                 else -> SettingsScreen(
