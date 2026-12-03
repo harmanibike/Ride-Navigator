@@ -239,6 +239,10 @@ private fun RideHistoryScreen() {
                     Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(ride.startedAt)))
                     Text("Sepeda: ${ride.bikeType}")
                     Text("Jarak: ${"%.2f".format(ride.distanceMeters / 1000.0)} km")
+                    val averageSpeed = if (ride.durationSeconds > 0) (ride.distanceMeters / ride.durationSeconds) * 3.6 else 0.0
+                    Text("Kecepatan rata-rata: ${"%.1f".format(averageSpeed)} km/jam")
+                    Text("Kecepatan maksimum: ${"%.1f".format(ride.maxSpeedKmh)} km/jam")
+                    Text("Tanjakan terkumpul: ${"%.0f".format(ride.elevationGainMeters)} m")
                     val h = ride.durationSeconds / 3600
                     val m = (ride.durationSeconds % 3600) / 60
                     val sec = ride.durationSeconds % 60
