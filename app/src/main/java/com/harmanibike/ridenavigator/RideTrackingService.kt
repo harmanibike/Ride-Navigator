@@ -12,7 +12,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
-import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 class RideTrackingService : Service(), LocationListener {
     companion object {
@@ -25,6 +25,7 @@ class RideTrackingService : Service(), LocationListener {
         const val EXTRA_DISTANCE = "distance_m"
         const val EXTRA_ELAPSED = "elapsed_ms"
         const val EXTRA_PAUSED = "paused"
+        const val EXTRA_BIKE_TYPE = "bike_type"
         private const val CHANNEL_ID = "ride_tracking"
         private const val NOTIFICATION_ID = 41
     }
@@ -37,6 +38,8 @@ class RideTrackingService : Service(), LocationListener {
     private var pausedAt = 0L
     private var pausedTotal = 0L
     private var isPaused = false
+    private var bikeType = "MTB"
+    private var rideStartedAt = System.currentTimeMillis()
 
     override fun onCreate() {
         super.onCreate()
@@ -46,7 +49,7 @@ class RideTrackingService : Service(), LocationListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_START -> startRide()
+            ACTION_START -> { bikeType = intent.getStringExtra(EXTRA_BIKE_TYPE) ?: "MTB"; startRide() }
             ACTION_PAUSE -> pauseRide()
             ACTION_RESUME -> resumeRide()
             ACTION_STOP -> stopRide()
@@ -55,7 +58,7 @@ class RideTrackingService : Service(), LocationListener {
     }
 
     private fun startRide() {
-        if (startedAt == 0L) startedAt = SystemClock.elapsedRealtime()
+        if (startedAt == 0L) { startedAt = SystemClock.elapsedRealtime(); rideStartedAt = System.currentTimeMillis() }
         startForeground(NOTIFICATION_ID, notification("Mencatat perjalanan"))
         requestGps()
         publish()
@@ -113,8 +116,27 @@ class RideTrackingService : Service(), LocationListener {
     private fun stopRide() {
         locationManager.removeUpdates(this)
         publish()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        val now = SystemClock.elapsedRealtime()
+        val duration = (now - startedAt - pausedTotal - (if (isPaused) now - pausedAt else 0L)).coerceAtLeast(0L) / 1000L
+        val finalDistance = distanceMeters
+        val finalBikeType = bikeType
+        val finalStartedAt = rideStartedAt
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            try {
+                if (duration > 0L && finalDistance >= 10.0) {
+                    val app = application as RideNavigatorApp
+                    app.database.rideDao().insert(com.harmanibike.ridenavigator.data.RideEntity(
+                        title = "Bersepeda", bikeType = finalBikeType, distanceMeters = finalDistance,
+                        durationSeconds = duration, elevationGainMeters = 0.0, startedAt = finalStartedAt
+                    ))
+                }
+            } finally {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+            }
+        }
     }
 
     private fun publish() {
