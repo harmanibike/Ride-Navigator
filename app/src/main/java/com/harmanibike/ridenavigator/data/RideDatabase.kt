@@ -66,6 +66,12 @@ interface RideDao {
     @Query("SELECT * FROM rides WHERE id = :id")
     suspend fun findById(id: Long): RideEntity?
 
+    @Query("SELECT * FROM rides ORDER BY startedAt DESC")
+    suspend fun getAllOnce(): List<RideEntity>
+
+    @Query("SELECT * FROM rides WHERE title = :title AND startedAt = :startedAt LIMIT 1")
+    suspend fun findByTitleAndStartedAt(title: String, startedAt: Long): RideEntity?
+
     @Query("DELETE FROM rides WHERE id = :id")
     suspend fun deleteById(id: Long)
 }
