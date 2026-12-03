@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
+import android.location.LocationListener
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -124,6 +125,41 @@ fun MapScreen(mapMode: String) {
                 map?.addMarker(MarkerOptions().position(point).title("Posisi sepeda"))
                 map?.animateCamera(CameraUpdateFactory.newLatLngZoom(point, 15.0))
             }
+        }
+    }
+
+    // Keep the position marker fresh while this map screen is visible.
+    // Do not continuously move the camera: riders can inspect the map freely.
+    DisposableEffect(locationGranted, map, context) {
+        if (!locationGranted || map == null) {
+            onDispose { }
+        } else {
+            val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            val listener = object : LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    if (location.accuracy <= 0f || location.accuracy > 50f) return
+                    val point = LatLng(location.latitude, location.longitude)
+                    map?.clear()
+                    map?.addMarker(MarkerOptions().position(point).title("Posisi sepeda"))
+                }
+
+                @Deprecated("Deprecated in Android")
+                override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
+                override fun onProviderEnabled(provider: String) = Unit
+                override fun onProviderDisabled(provider: String) = Unit
+            }
+            try {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                    manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 3_000L, 2f, listener)
+                } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                    manager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5_000L, 10f, listener)
+                }
+            } catch (_: SecurityException) {
+                // Permission may be revoked while the screen is open.
+            } catch (_: IllegalArgumentException) {
+                // A location provider may be unavailable on the device.
+            }
+            onDispose { runCatching { manager.removeUpdates(listener) } }
         }
     }
 
