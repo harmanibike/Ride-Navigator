@@ -51,5 +51,8 @@ dependencies {
 
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 
+    // Map rendering; OpenGL backend favors broad device compatibility.
+    implementation("org.maplibre.gl:android-sdk-opengl:13.8.0")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
