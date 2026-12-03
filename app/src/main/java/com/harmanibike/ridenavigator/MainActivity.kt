@@ -23,6 +23,8 @@ import com.harmanibike.ridenavigator.data.RideBackupManager
 import com.harmanibike.ridenavigator.data.RidePointEntity
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -178,7 +180,7 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
     val minutes = (elapsed / 60_000) % 60
     val seconds = (elapsed / 1_000) % 60
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("RIDE NAVIGATOR", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
