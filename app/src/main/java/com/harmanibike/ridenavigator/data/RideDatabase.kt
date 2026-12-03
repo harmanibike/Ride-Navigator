@@ -76,6 +76,7 @@ abstract class RideDatabase : RoomDatabase() {
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE rides ADD COLUMN gpxFilePath TEXT")
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS ride_points (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, rideId INTEGER NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, altitudeMeters REAL NOT NULL, accuracyMeters REAL NOT NULL, recordedAt INTEGER NOT NULL, FOREIGN KEY(rideId) REFERENCES rides(id) ON UPDATE NO ACTION ON DELETE CASCADE)"
                 )
