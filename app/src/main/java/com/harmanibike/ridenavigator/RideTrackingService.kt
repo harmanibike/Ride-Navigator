@@ -28,6 +28,7 @@ class RideTrackingService : Service(), LocationListener {
         const val EXTRA_ELAPSED = "elapsed_ms"
         const val EXTRA_PAUSED = "paused"
         const val EXTRA_ACCURACY = "gps_accuracy_m"
+        const val EXTRA_GPS_READY = "gps_ready"
         const val EXTRA_BIKE_TYPE = "bike_type"
         private const val CHANNEL_ID = "ride_tracking"
         private const val NOTIFICATION_ID = 41
@@ -38,6 +39,8 @@ class RideTrackingService : Service(), LocationListener {
     private var distanceMeters = 0.0
     private var speedKmh = 0.0
     private var accuracyMeters = 0f
+    private var stableGpsFixes = 0
+    private var gpsReady = false
     private var maxSpeedKmh = 0.0
     private var elevationGainMeters = 0.0
     private var startedAt = 0L
@@ -91,9 +94,20 @@ class RideTrackingService : Service(), LocationListener {
 
     override fun onLocationChanged(location: Location) {
         if (isPaused) return
-        val fixAgeNanos = SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos
-        if (fixAgeNanos > 10_000_000_000L || location.accuracy <= 0f || location.accuracy > 25f) return
+        val fixAgeNanos = if (location.elapsedRealtimeNanos > 0L) {
+            SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos
+        } else {
+            Long.MAX_VALUE
+        }
+        if (fixAgeNanos < 0L || fixAgeNanos > 10_000_000_000L || location.accuracy <= 0f || location.accuracy > 25f) {
+            stableGpsFixes = 0
+            gpsReady = false
+            publish()
+            return
+        }
         accuracyMeters = location.accuracy
+        stableGpsFixes = if (location.accuracy <= 15f) (stableGpsFixes + 1).coerceAtMost(3) else 0
+        gpsReady = stableGpsFixes >= 3
         val previous = lastLocation
         speedKmh = if (location.hasSpeed() && location.speed >= 0f) location.speed * 3.6 else 0.0
         if (!autoPaused) maxSpeedKmh = maxOf(maxSpeedKmh, speedKmh)
@@ -116,7 +130,7 @@ class RideTrackingService : Service(), LocationListener {
                 autoPausedAt = 0L
             }
         }
-        if (previous != null && !autoPaused) {
+        if (gpsReady && previous != null && !autoPaused) {
             val segment = previous.distanceTo(location).toDouble()
             val seconds = (location.elapsedRealtimeNanos - previous.elapsedRealtimeNanos) / 1_000_000_000.0
             val segmentSpeed = if (seconds > 0.0) segment / seconds else Double.POSITIVE_INFINITY
@@ -124,7 +138,8 @@ class RideTrackingService : Service(), LocationListener {
         }
         lastLocation = location
         val lastRecordedAt = recordedPoints.lastOrNull()?.recordedAt ?: 0L
-        if (recordedPoints.isEmpty() || location.time - lastRecordedAt >= 5_000L) recordedPoints.add(
+        if (gpsReady && location.accuracy <= 15f &&
+            (recordedPoints.isEmpty() || location.time - lastRecordedAt >= 5_000L)) recordedPoints.add(
             RidePointEntity(
                 rideId = 0L,
                 latitude = location.latitude,
@@ -217,6 +232,7 @@ class RideTrackingService : Service(), LocationListener {
             putExtra(EXTRA_ELAPSED, elapsed.coerceAtLeast(0L))
             putExtra(EXTRA_PAUSED, isPaused || autoPaused)
             putExtra(EXTRA_ACCURACY, accuracyMeters)
+            putExtra(EXTRA_GPS_READY, gpsReady)
         })
     }
 
@@ -237,7 +253,13 @@ class RideTrackingService : Service(), LocationListener {
     }
 
     override fun onProviderEnabled(provider: String) = Unit
-    override fun onProviderDisabled(provider: String) { speedKmh = 0.0; publish() }
+    override fun onProviderDisabled(provider: String) {
+        speedKmh = 0.0
+        gpsReady = false
+        stableGpsFixes = 0
+        accuracyMeters = 0f
+        publish()
+    }
     @Deprecated("Deprecated in Android")
     override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
 
