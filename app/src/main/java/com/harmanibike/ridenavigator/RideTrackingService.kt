@@ -109,14 +109,23 @@ class RideTrackingService : Service(), LocationListener {
         stableGpsFixes = if (location.accuracy <= 15f) (stableGpsFixes + 1).coerceAtMost(3) else 0
         gpsReady = stableGpsFixes >= 3
         val previous = lastLocation
-        speedKmh = if (location.hasSpeed() && location.speed >= 0f) location.speed * 3.6 else 0.0
-        if (!autoPaused) maxSpeedKmh = maxOf(maxSpeedKmh, speedKmh)
-        if (previous != null && previous.hasAltitude() && location.hasAltitude()) {
+        val rawSpeedKmh = if (location.hasSpeed() && location.speed >= 0f) {
+            (location.speed * 3.6).coerceAtMost(162.0)
+        } else {
+            0.0
+        }
+        speedKmh = if (gpsReady) {
+            if (speedKmh <= 0.1) rawSpeedKmh else speedKmh * 0.65 + rawSpeedKmh * 0.35
+        } else {
+            0.0
+        }
+        if (gpsReady && !autoPaused) maxSpeedKmh = maxOf(maxSpeedKmh, speedKmh)
+        if (gpsReady && previous != null && previous.hasAltitude() && location.hasAltitude()) {
             val climb = location.altitude - previous.altitude
-            if (climb in 0.5..20.0) elevationGainMeters += climb
+            if (climb in 0.8..15.0) elevationGainMeters += climb
         }
         val nowElapsed = SystemClock.elapsedRealtime()
-        if (speedKmh < 2.0) {
+        if (gpsReady && speedKmh < 2.0) {
             if (slowSince == 0L) slowSince = nowElapsed
             if (!autoPaused && nowElapsed - slowSince >= 30_000L) {
                 autoPaused = true
@@ -131,10 +140,14 @@ class RideTrackingService : Service(), LocationListener {
             }
         }
         if (gpsReady && previous != null && !autoPaused) {
-            val segment = previous.distanceTo(location).toDouble()
+            val rawSegment = previous.distanceTo(location).toDouble()
             val seconds = (location.elapsedRealtimeNanos - previous.elapsedRealtimeNanos) / 1_000_000_000.0
+            val noiseFloor = maxOf(2.0, (previous.accuracy + location.accuracy) * 0.15)
+            val segment = (rawSegment - noiseFloor).coerceAtLeast(0.0)
             val segmentSpeed = if (seconds > 0.0) segment / seconds else Double.POSITIVE_INFINITY
-            if (segment in 1.5..100.0 && seconds in 0.5..30.0 && segmentSpeed <= 45.0) distanceMeters += segment
+            if (rawSegment <= 100.0 && segment > 0.0 && seconds in 0.5..30.0 && segmentSpeed <= 45.0) {
+                distanceMeters += segment
+            }
         }
         lastLocation = location
         val lastRecordedAt = recordedPoints.lastOrNull()?.recordedAt ?: 0L
