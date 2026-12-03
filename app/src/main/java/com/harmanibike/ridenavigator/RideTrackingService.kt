@@ -102,6 +102,8 @@ class RideTrackingService : Service(), LocationListener {
         if (fixAgeNanos < 0L || fixAgeNanos > 10_000_000_000L || location.accuracy <= 0f || location.accuracy > 25f) {
             stableGpsFixes = 0
             gpsReady = false
+            speedKmh = 0.0
+            lastLocation = null
             publish()
             return
         }
