@@ -54,6 +54,9 @@ class RideTrackingService : Service(), LocationListener {
     private var bikeType = "MTB"
     private var rideStartedAt = System.currentTimeMillis()
     private val recordedPoints = mutableListOf<RidePointEntity>()
+    private var lastRecordedLocation: Location? = null
+    private var lastRecordedElapsedNanos = 0L
+    private var lastRecordedBearing: Float? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -103,6 +106,7 @@ class RideTrackingService : Service(), LocationListener {
             stableGpsFixes = 0
             gpsReady = false
             speedKmh = 0.0
+            slowSince = 0L
             lastLocation = null
             publish()
             return
@@ -152,18 +156,45 @@ class RideTrackingService : Service(), LocationListener {
             }
         }
         lastLocation = location
-        val lastRecordedAt = recordedPoints.lastOrNull()?.recordedAt ?: 0L
-        if (gpsReady && location.accuracy <= 15f &&
-            (recordedPoints.isEmpty() || location.time - lastRecordedAt >= 5_000L)) recordedPoints.add(
-            RidePointEntity(
-                rideId = 0L,
-                latitude = location.latitude,
-                longitude = location.longitude,
-                altitudeMeters = if (location.hasAltitude()) location.altitude else 0.0,
-                accuracyMeters = location.accuracy,
-                recordedAt = location.time
-            )
-        )
+        if (gpsReady && !autoPaused && location.accuracy <= 15f) {
+            val previousSaved = lastRecordedLocation
+            val elapsedSinceSaved = if (lastRecordedElapsedNanos > 0L) {
+                (location.elapsedRealtimeNanos - lastRecordedElapsedNanos) / 1_000_000L
+            } else {
+                Long.MAX_VALUE
+            }
+            val distanceSinceSaved = previousSaved?.distanceTo(location)?.toDouble() ?: Double.MAX_VALUE
+            val currentBearing = if (previousSaved != null && distanceSinceSaved >= 3.0) {
+                previousSaved.bearingTo(location)
+            } else {
+                null
+            }
+            val bearingChange = if (currentBearing != null && lastRecordedBearing != null) {
+                val delta = kotlin.math.abs(currentBearing - lastRecordedBearing!!)
+                minOf(delta, 360f - delta)
+            } else {
+                0f
+            }
+            val turning = bearingChange >= 25f
+            val shouldRecord = previousSaved == null ||
+                (turning && elapsedSinceSaved >= 2_000L && distanceSinceSaved >= 4.0) ||
+                (!turning && elapsedSinceSaved >= 5_000L && distanceSinceSaved >= 12.0)
+            if (shouldRecord) {
+                recordedPoints.add(
+                    RidePointEntity(
+                        rideId = 0L,
+                        latitude = location.latitude,
+                        longitude = location.longitude,
+                        altitudeMeters = if (location.hasAltitude()) location.altitude else 0.0,
+                        accuracyMeters = location.accuracy,
+                        recordedAt = location.time
+                    )
+                )
+                lastRecordedLocation = Location(location)
+                lastRecordedElapsedNanos = location.elapsedRealtimeNanos
+                if (currentBearing != null) lastRecordedBearing = currentBearing
+            }
+        }
         publish()
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(NOTIFICATION_ID, notification("Kecepatan %.1f km/jam • Jarak %.2f km".format(speedKmh, distanceMeters / 1000.0)))
