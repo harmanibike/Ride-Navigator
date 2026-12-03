@@ -71,7 +71,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { RideNavigatorScreen() } }
+        setContent { RideNavigatorTheme { RideNavigatorScreen() } }
     }
 }
 
@@ -86,13 +86,17 @@ private fun RideNavigatorScreen() {
 
     Scaffold(
         bottomBar = {
-            NavigationBar {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface
+            ) {
+                val tabSymbols = listOf("⌂", "◎", "↗", "▤", "⚙")
                 tabs.forEachIndexed { index, label ->
                     NavigationBarItem(
                         selected = selectedTab == index,
                         onClick = { selectedTab = index },
-                        icon = {},
-                        label = { Text(label) }
+                        icon = { Text(tabSymbols[index], style = MaterialTheme.typography.titleLarge) },
+                        label = { Text(label, style = MaterialTheme.typography.labelSmall) }
                     )
                 }
             }
@@ -172,12 +176,20 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
     val minutes = (elapsed / 60_000) % 60
     val seconds = (elapsed / 1_000) % 60
 
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Ride Navigator", style = MaterialTheme.typography.headlineMedium)
-        Text("Profil sepeda: ${parseBikeType(settings.bikeType).displayName}")
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("RIDE NAVIGATOR", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text("Siap untuk ride?", style = MaterialTheme.typography.headlineMedium)
+                Text(parseBikeType(settings.bikeType).displayName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                Text("● GPS", modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+        }
+        Card(shape = MaterialTheme.shapes.extraLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("SPEEDOMETER GPS", style = MaterialTheme.typography.labelLarge)
+                Text("KECEPATAN SAAT INI", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 val gpsQuality = when {
                     gpsAccuracy <= 0.0 -> "Menunggu sinyal GPS"
                     gpsAccuracy <= 5.0 -> "Sangat baik"
@@ -195,7 +207,7 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
                     )
                 }
                 Row(verticalAlignment = androidx.compose.ui.Alignment.Bottom) {
-                    Text("%.1f".format(speed), style = MaterialTheme.typography.displayLarge)
+                    Text("%.1f".format(speed), style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.primary)
                     Text(" km/jam", modifier = Modifier.padding(bottom = 10.dp))
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -209,7 +221,7 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
                     }
                 }
                 if (!recording) {
-                    Button(onClick = { startRecording() }, modifier = Modifier.fillMaxWidth()) { Text("Mulai bersepeda") }
+                    Button(onClick = { startRecording() }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) { Text("Mulai bersepeda") }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
@@ -235,7 +247,7 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
                 }
             }
         }
-        Button(onClick = onOpenMap, modifier = Modifier.fillMaxWidth()) { Text("Buka peta") }
+        Button(onClick = onOpenMap, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) { Text("Jelajahi peta  →") }
         Text("Perekaman GPS berjalan dengan notifikasi saat layar mati. Pastikan izin lokasi diberikan dan GPS perangkat aktif.")
         Text("Riwayat disimpan lokal. Rekaman GPS dapat diekspor ke GPX dari menu Riwayat.", style = MaterialTheme.typography.bodySmall)
     }
