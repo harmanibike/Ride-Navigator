@@ -74,7 +74,7 @@ private fun RideNavigatorScreen() {
         ) {
             when (selectedTab) {
                 0 -> HomeScreen(settings, onOpenMap = { selectedTab = 1 })
-                1 -> MapIntroScreen(settings.mapMode)
+                1 -> MapScreen(mapMode = settings.mapMode)
                 2 -> SimpleScreen("Rencanakan rute", "Pilih titik awal dan tujuan. Mesin routing sepeda akan ditambahkan pada tahap berikutnya.")
                 3 -> SimpleScreen("Riwayat perjalanan", "Perjalanan yang direkam akan tersimpan secara lokal di perangkat.")
                 else -> SettingsScreen(
