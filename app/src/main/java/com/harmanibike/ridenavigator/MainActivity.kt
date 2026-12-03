@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -37,6 +38,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -263,6 +265,7 @@ private fun RideHistoryScreen() {
         if (rides.isEmpty()) item { Text("Belum ada perjalanan. Mulai bersepeda dari halaman Beranda, lalu tekan Selesai untuk menyimpan.") }
         items(rides) { ride ->
             var expanded by remember(ride.id) { mutableStateOf(false) }
+            var confirmDelete by remember(ride.id) { mutableStateOf(false) }
             var routePoints by remember(ride.id) { mutableStateOf(emptyList<RidePointEntity>()) }
             LaunchedEffect(expanded, ride.id) {
                 if (expanded && routePoints.isEmpty()) {
@@ -291,6 +294,9 @@ private fun RideHistoryScreen() {
                         Button(onClick = { exportRideId = ride.id; exportLauncher.launch("ride_${ride.id}.gpx") }) {
                             Text("Ekspor GPX")
                         }
+                        Button(onClick = { confirmDelete = true }) {
+                            Text("Hapus")
+                        }
                     }
                     if (expanded) {
                         if (routePoints.size >= 2) {
@@ -303,6 +309,26 @@ private fun RideHistoryScreen() {
                         } else {
                             Text("Belum ada cukup titik GPS untuk menggambar jalur.")
                         }
+                    }
+                    if (confirmDelete) {
+                        AlertDialog(
+                            onDismissRequest = { confirmDelete = false },
+                            title = { Text("Hapus perjalanan?") },
+                            text = { Text("Data perjalanan dan seluruh titik GPS-nya akan dihapus dari perangkat. Tindakan ini tidak dapat dibatalkan.") },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    confirmDelete = false
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            app.database.rideDao().deleteById(ride.id)
+                                        }
+                                    }
+                                }) { Text("Hapus") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { confirmDelete = false }) { Text("Batal") }
+                            }
+                        )
                     }
                 }
             }
