@@ -40,6 +40,10 @@ class RideTrackingService : Service(), LocationListener {
     private var pausedAt = 0L
     private var pausedTotal = 0L
     private var isPaused = false
+    private var autoPaused = false
+    private var slowSince = 0L
+    private var autoPausedAt = 0L
+    private var autoPausedTotal = 0L
     private var bikeType = "MTB"
     private var rideStartedAt = System.currentTimeMillis()
     private val recordedPoints = mutableListOf<RidePointEntity>()
@@ -84,12 +88,26 @@ class RideTrackingService : Service(), LocationListener {
     override fun onLocationChanged(location: Location) {
         if (isPaused || location.accuracy > 25f) return
         val previous = lastLocation
-        if (previous != null) {
+        speedKmh = if (location.hasSpeed() && location.speed >= 0f) location.speed * 3.6 else 0.0
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (speedKmh < 2.0) {
+            if (slowSince == 0L) slowSince = nowElapsed
+            if (!autoPaused && nowElapsed - slowSince >= 30_000L) {
+                autoPaused = true
+                autoPausedAt = nowElapsed
+            }
+        } else if (speedKmh >= 3.0) {
+            slowSince = 0L
+            if (autoPaused) {
+                autoPausedTotal += nowElapsed - autoPausedAt
+                autoPaused = false
+                autoPausedAt = 0L
+            }
+        }
+        if (previous != null && !autoPaused) {
             val segment = previous.distanceTo(location).toDouble()
             val seconds = (location.time - previous.time) / 1000.0
-            if (segment in 1.5..100.0 && seconds in 0.5..30.0) {
-                distanceMeters += segment
-            }
+            if (segment in 1.5..100.0 && seconds in 0.5..30.0) distanceMeters += segment
         }
         lastLocation = location
         val lastRecordedAt = recordedPoints.lastOrNull()?.recordedAt ?: 0L
@@ -103,7 +121,6 @@ class RideTrackingService : Service(), LocationListener {
                 recordedAt = location.time
             )
         )
-        speedKmh = if (location.hasSpeed() && location.speed >= 0f) location.speed * 3.6 else 0.0
         publish()
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(NOTIFICATION_ID, notification("Kecepatan %.1f km/jam • Jarak %.2f km".format(speedKmh, distanceMeters / 1000.0)))
@@ -112,6 +129,7 @@ class RideTrackingService : Service(), LocationListener {
     private fun pauseRide() {
         if (startedAt == 0L || isPaused) return
         isPaused = true
+        slowSince = 0L
         pausedAt = SystemClock.elapsedRealtime()
         locationManager.removeUpdates(this)
         speedKmh = 0.0
@@ -122,6 +140,8 @@ class RideTrackingService : Service(), LocationListener {
         if (!isPaused) return
         pausedTotal += SystemClock.elapsedRealtime() - pausedAt
         isPaused = false
+        if (autoPaused) { autoPausedTotal += SystemClock.elapsedRealtime() - autoPausedAt; autoPaused = false; autoPausedAt = 0L }
+        slowSince = 0L
         lastLocation = null
         requestGps()
         publish()
@@ -131,7 +151,7 @@ class RideTrackingService : Service(), LocationListener {
         locationManager.removeUpdates(this)
         publish()
         val now = SystemClock.elapsedRealtime()
-        val duration = (now - startedAt - pausedTotal - (if (isPaused) now - pausedAt else 0L)).coerceAtLeast(0L) / 1000L
+        val duration = (now - startedAt - pausedTotal - autoPausedTotal - (if (isPaused) now - pausedAt else 0L) - (if (autoPaused) now - autoPausedAt else 0L)).coerceAtLeast(0L) / 1000L
         val finalDistance = distanceMeters
         val finalBikeType = bikeType
         val finalStartedAt = rideStartedAt
@@ -166,13 +186,13 @@ class RideTrackingService : Service(), LocationListener {
 
     private fun publish() {
         val now = SystemClock.elapsedRealtime()
-        val elapsed = if (startedAt == 0L) 0L else now - startedAt - pausedTotal -
-            if (isPaused) now - pausedAt else 0L
+        val elapsed = if (startedAt == 0L) 0L else now - startedAt - pausedTotal - autoPausedTotal -
+            (if (isPaused) now - pausedAt else 0L) - (if (autoPaused) now - autoPausedAt else 0L)
         sendBroadcast(Intent(ACTION_UPDATE).setPackage(packageName).apply {
             putExtra(EXTRA_SPEED, speedKmh)
             putExtra(EXTRA_DISTANCE, distanceMeters)
             putExtra(EXTRA_ELAPSED, elapsed.coerceAtLeast(0L))
-            putExtra(EXTRA_PAUSED, isPaused)
+            putExtra(EXTRA_PAUSED, isPaused || autoPaused)
         })
     }
 
