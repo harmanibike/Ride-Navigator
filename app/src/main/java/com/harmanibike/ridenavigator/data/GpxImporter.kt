@@ -21,6 +21,7 @@ object GpxImporter {
         var routeName = "Rute GPX"
         var currentTag = ""
         var elevation: Double? = null
+        var pendingPoint: Pair<Double, Double>? = null
         var firstNameFound = false
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
@@ -65,7 +66,6 @@ object GpxImporter {
         return ImportedRoute(routeName, points, distance)
     }
 
-    private var pendingPoint: Pair<Double, Double>? = null
 
     private fun distanceBetween(a: ImportedRoutePoint, b: ImportedRoutePoint): Double {
         val earth = 6371000.0
