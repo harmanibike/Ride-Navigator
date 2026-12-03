@@ -11,6 +11,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.harmanibike.ridenavigator.data.GpxExporter
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -205,18 +208,30 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
 private fun RideHistoryScreen() {
     val context = LocalContext.current
     val app = context.applicationContext as RideNavigatorApp
+    val scope = rememberCoroutineScope()
     val rides by app.database.rideDao().observeAll().collectAsState(initial = emptyList())
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+    var exportRideId by remember { mutableLongStateOf(0L) }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { uri ->
+        if (uri != null && exportRideId > 0L) {
+            val rideId = exportRideId
+            scope.launch {
+                val gpx = withContext(Dispatchers.IO) {
+                    val ride = app.database.rideDao().findById(rideId)
+                    val points = app.database.rideDao().getPoints(rideId)
+                    if (ride != null) GpxExporter.create(ride, points) else null
+                }
+                if (gpx != null) withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(gpx) }
+                }
+            }
+        }
+    }
+    LazyColumn(modifier = Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Text("Riwayat perjalanan", style = MaterialTheme.typography.headlineMedium)
             Text("${rides.size} perjalanan tersimpan di perangkat")
         }
-        if (rides.isEmpty()) {
-            item { Text("Belum ada perjalanan. Mulai bersepeda dari halaman Beranda, lalu tekan Selesai untuk menyimpan.") }
-        }
+        if (rides.isEmpty()) item { Text("Belum ada perjalanan. Mulai bersepeda dari halaman Beranda, lalu tekan Selesai untuk menyimpan.") }
         items(rides) { ride ->
             Card {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -228,12 +243,12 @@ private fun RideHistoryScreen() {
                     val m = (ride.durationSeconds % 3600) / 60
                     val sec = ride.durationSeconds % 60
                     Text("Durasi: ${"%02d:%02d:%02d".format(h, m, sec)}")
+                    Button(onClick = { exportRideId = ride.id; exportLauncher.launch("ride_${ride.id}.gpx") }) { Text("Ekspor GPX") }
                 }
             }
         }
     }
 }
-
 @Composable
 private fun FeatureCard(title: String, description: String) {
     Card {
