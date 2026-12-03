@@ -23,7 +23,8 @@ data class RideEntity(
     val durationSeconds: Long,
     val elevationGainMeters: Double,
     val startedAt: Long,
-    val gpxFilePath: String? = null
+    val gpxFilePath: String? = null,
+    val maxSpeedKmh: Double = 0.0
 )
 
 @Entity(
@@ -69,11 +70,17 @@ interface RideDao {
     suspend fun deleteById(id: Long)
 }
 
-@Database(entities = [RideEntity::class, RidePointEntity::class], version = 2, exportSchema = true)
+@Database(entities = [RideEntity::class, RidePointEntity::class], version = 3, exportSchema = true)
 abstract class RideDatabase : RoomDatabase() {
     abstract fun rideDao(): RideDao
 
     companion object {
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE rides ADD COLUMN maxSpeedKmh REAL NOT NULL DEFAULT 0.0")
+            }
+        }
+
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE rides ADD COLUMN gpxFilePath TEXT")
