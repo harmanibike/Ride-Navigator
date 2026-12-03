@@ -268,6 +268,12 @@ private fun ImportedRoutesScreen() {
                     context.contentResolver.openInputStream(uri)?.use { input ->
                         destination.outputStream().use { output -> input.copyTo(output) }
                     } ?: throw IllegalArgumentException("File tidak dapat dibuka.")
+                    try {
+                        destination.inputStream().use { GpxImporter.parse(it) }
+                    } catch (error: Exception) {
+                        destination.delete()
+                        throw error
+                    }
                     destination
                 }
             }.onSuccess { file ->
