@@ -144,7 +144,7 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
         if (Build.VERSION.SDK_INT >= 33) permissions.add(android.Manifest.permission.POST_NOTIFICATIONS)
         val missing = permissions.filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isEmpty()) {
-            ContextCompat.startForegroundService(context, Intent(context, RideTrackingService::class.java).setAction(RideTrackingService.ACTION_START))
+            ContextCompat.startForegroundService(context, Intent(context, RideTrackingService::class.java).putExtra(RideTrackingService.EXTRA_BIKE_TYPE, settings.bikeType).setAction(RideTrackingService.ACTION_START))
             recording = true
         } else permissionLauncher.launch(missing.toTypedArray())
     }
@@ -200,7 +200,7 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
         }
         Button(onClick = onOpenMap, modifier = Modifier.fillMaxWidth()) { Text("Buka peta") }
         Text("Perekaman GPS berjalan dengan notifikasi saat layar mati. Pastikan izin lokasi diberikan dan GPS perangkat aktif.")
-        Text("Catatan: penyimpanan riwayat perjalanan dan sinkronisasi Health Connect akan ditambahkan pada tahap berikutnya.", style = MaterialTheme.typography.bodySmall)
+        Text("Riwayat disimpan lokal. Rekaman GPS dapat diekspor ke GPX dari menu Riwayat.", style = MaterialTheme.typography.bodySmall)
     }
 }
 
