@@ -16,6 +16,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.harmanibike.ridenavigator.data.GpxExporter
+import com.harmanibike.ridenavigator.data.GpxImporter
+import com.harmanibike.ridenavigator.data.ImportedRoute
+import java.io.File
 import com.harmanibike.ridenavigator.data.RideBackupManager
 import com.harmanibike.ridenavigator.data.RidePointEntity
 import androidx.core.content.ContextCompat
@@ -102,7 +105,7 @@ private fun RideNavigatorScreen() {
             when (selectedTab) {
                 0 -> HomeScreen(settings, onOpenMap = { selectedTab = 1 })
                 1 -> MapScreen(mapMode = settings.mapMode)
-                2 -> SimpleScreen("Rencanakan rute", "Pilih titik awal dan tujuan. Mesin routing sepeda akan ditambahkan pada tahap berikutnya.")
+                2 -> ImportedRoutesScreen()
                 3 -> RideHistoryScreen()
                 else -> SettingsScreen(
                     settings = settings,
@@ -235,6 +238,105 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
         Button(onClick = onOpenMap, modifier = Modifier.fillMaxWidth()) { Text("Buka peta") }
         Text("Perekaman GPS berjalan dengan notifikasi saat layar mati. Pastikan izin lokasi diberikan dan GPS perangkat aktif.")
         Text("Riwayat disimpan lokal. Rekaman GPS dapat diekspor ke GPX dari menu Riwayat.", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+
+@Composable
+private fun ImportedRoutesScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val routeDirectory = remember(context) { File(context.filesDir, "routes").apply { mkdirs() } }
+    var routes by remember { mutableStateOf(emptyList<Pair<File, ImportedRoute>>()) }
+    var message by remember { mutableStateOf("Impor file GPX untuk menyimpan dan melihat jalur bersepeda.") }
+    var selectedRoute by remember { mutableStateOf<Pair<File, ImportedRoute>?>(null) }
+
+    fun reloadRoutes() {
+        routes = routeDirectory.listFiles { file -> file.isFile && file.extension.equals("gpx", true) }
+            ?.sortedByDescending { it.lastModified() }
+            ?.mapNotNull { file ->
+                runCatching { file to file.inputStream().use { GpxImporter.parse(it) } }.getOrNull()
+            } ?: emptyList()
+    }
+
+    LaunchedEffect(routeDirectory) { reloadRoutes() }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val destination = File(routeDirectory, "route_${System.currentTimeMillis()}.gpx")
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        destination.outputStream().use { output -> input.copyTo(output) }
+                    } ?: throw IllegalArgumentException("File tidak dapat dibuka.")
+                    destination
+                }
+            }.onSuccess { file ->
+                reloadRoutes()
+                message = "Rute berhasil diimpor: ${file.name}"
+            }.onFailure { error ->
+                message = "Impor gagal: ${error.message}"
+            }
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text("Rute tersimpan", style = MaterialTheme.typography.headlineMedium)
+            Text("Impor GPX dari perangkat. File disimpan secara lokal di aplikasi.")
+            Button(onClick = { importLauncher.launch(arrayOf("application/gpx+xml", "application/xml", "text/xml", "*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Impor file GPX")
+            }
+            Text(message, style = MaterialTheme.typography.bodySmall)
+        }
+        if (routes.isEmpty()) item { Text("Belum ada rute GPX. Kamu dapat mengimpor file .gpx dari penyimpanan perangkat.") }
+        items(routes, key = { it.first.name }) { item ->
+            val (file, route) = item
+            Card {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(route.name, style = MaterialTheme.typography.titleMedium)
+                    Text("${"%.2f".format(route.distanceMeters / 1000.0)} km • ${route.points.size} titik")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { selectedRoute = item }) { Text("Lihat jalur") }
+                        TextButton(onClick = {
+                            file.delete()
+                            reloadRoutes()
+                            if (selectedRoute?.first == file) selectedRoute = null
+                        }) { Text("Hapus") }
+                    }
+                    if (selectedRoute?.first == file) {
+                        ImportedRoutePreview(route)
+                        Text("Mulai: ${"%.5f".format(route.points.first().latitude)}, ${"%.5f".format(route.points.first().longitude)}", style = MaterialTheme.typography.bodySmall)
+                        Text("Akhir: ${"%.5f".format(route.points.last().latitude)}, ${"%.5f".format(route.points.last().longitude)}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImportedRoutePreview(route: ImportedRoute) {
+    val routeColor = MaterialTheme.colorScheme.primary
+    Canvas(modifier = Modifier.fillMaxWidth().height(170.dp)) {
+        val points = route.points
+        if (points.size < 2) return@Canvas
+        val minLat = points.minOf { it.latitude }
+        val maxLat = points.maxOf { it.latitude }
+        val minLon = points.minOf { it.longitude }
+        val maxLon = points.maxOf { it.longitude }
+        val latSpan = (maxLat - minLat).coerceAtLeast(0.000001)
+        val lonSpan = (maxLon - minLon).coerceAtLeast(0.000001)
+        val inset = 12f
+        val path = Path()
+        points.forEachIndexed { index, point ->
+            val x = inset + ((point.longitude - minLon) / lonSpan).toFloat() * (size.width - inset * 2)
+            val y = size.height - inset - ((point.latitude - minLat) / latSpan).toFloat() * (size.height - inset * 2)
+            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        drawPath(path, color = routeColor, style = Stroke(width = 5f, cap = StrokeCap.Round))
     }
 }
 
