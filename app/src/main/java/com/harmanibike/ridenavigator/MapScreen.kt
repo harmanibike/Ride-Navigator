@@ -1,0 +1,208 @@
+package com.harmanibike.ridenavigator
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.viewinterop.AndroidView
+import org.maplibre.android.MapLibre
+import org.maplibre.android.annotations.MarkerOptions
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.MapLibreMap
+
+private const val MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
+
+@Composable
+fun MapScreen(mapMode: String) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var map by remember { mutableStateOf<MapLibreMap?>(null) }
+    var online by remember { mutableStateOf(false) }
+    var locationGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var mapError by remember { mutableStateOf(false) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        locationGranted = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+    }
+
+    DisposableEffect(context) {
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                val caps = connectivity.getNetworkCapabilities(network)
+                online = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+            }
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                online = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            }
+            override fun onLost(network: Network) {
+                online = connectivity.activeNetwork?.let {
+                    connectivity.getNetworkCapabilities(it)
+                        ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                } == true
+            }
+        }
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        connectivity.registerNetworkCallback(request, callback)
+        online = connectivity.activeNetwork?.let {
+            connectivity.getNetworkCapabilities(it)
+                ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        } == true
+        onDispose { runCatching { connectivity.unregisterNetworkCallback(callback) } }
+    }
+
+    val mapView = remember(context) {
+        MapLibre.getInstance(context.applicationContext)
+        MapView(context).also { it.onCreate(null) }
+    }
+
+    DisposableEffect(mapView, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> mapView.onStart()
+                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_STOP -> mapView.onStop()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            mapView.onDestroy()
+        }
+    }
+
+    LaunchedEffect(locationGranted, map) {
+        if (locationGranted) {
+            val location = getLastKnownLocation(context)
+            if (location != null) {
+                val point = LatLng(location.latitude, location.longitude)
+                map?.clear()
+                map?.addMarker(MarkerOptions().position(point).title("Posisi sepeda"))
+                map?.animateCamera(CameraUpdateFactory.newLatLngZoom(point, 15.0))
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = {
+                mapView.getMapAsync { mapLibreMap ->
+                    map = mapLibreMap
+                    mapLibreMap.uiSettings.isCompassEnabled = true
+                    mapLibreMap.uiSettings.isRotateGesturesEnabled = true
+                    mapLibreMap.setStyle(MAP_STYLE_URL) {
+                        mapError = false
+                    }
+                }
+                mapView
+            }
+        )
+
+        Card(
+            modifier = Modifier.align(Alignment.TopStart).padding(12.dp)
+        ) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Text(
+                    if (online) "Online" else "Offline",
+                    color = if (online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Text("Mode: $mapMode", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+
+        Column(
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            horizontalAlignment = Alignment.End
+        ) {
+            Button(onClick = {
+                if (!locationGranted) {
+                    permissionLauncher.launch(
+                        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                    )
+                } else {
+                    val location = getLastKnownLocation(context)
+                    if (location != null) {
+                        val point = LatLng(location.latitude, location.longitude)
+                        map?.clear()
+                        map?.addMarker(MarkerOptions().position(point).title("Posisi sepeda"))
+                        map?.animateCamera(CameraUpdateFactory.newLatLngZoom(point, 15.0))
+                    }
+                }
+            }) {
+                Text(if (locationGranted) "Lokasi saya" else "Aktifkan GPS")
+            }
+        }
+
+        if (!online || mapError) {
+            Card(
+                modifier = Modifier.align(Alignment.BottomStart).padding(12.dp)
+            ) {
+                Text(
+                    if (mapError) "Peta online gagal dimuat. Periksa koneksi atau sumber peta."
+                    else "Tidak ada internet tervalidasi. Peta offline belum tersedia sampai paket wilayah diunduh.",
+                    modifier = Modifier.padding(12.dp),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+    }
+}
+
+private fun getLastKnownLocation(context: Context): Location? {
+    val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    if (!fine && !coarse) return null
+    val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    return runCatching {
+        val providers = manager.getProviders(true)
+        providers.mapNotNull { provider ->
+            runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
+        }.maxByOrNull { it.time }
+    }.getOrNull()
+}
