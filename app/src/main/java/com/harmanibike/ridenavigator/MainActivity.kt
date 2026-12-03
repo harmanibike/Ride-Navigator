@@ -125,6 +125,8 @@ private fun RideNavigatorScreen() {
 @Composable
 private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
     val context = LocalContext.current
+    val app = context.applicationContext as RideNavigatorApp
+    val rides by app.database.rideDao().observeAll().collectAsState(initial = emptyList())
     var speed by remember { mutableDoubleStateOf(0.0) }
     var gpsAccuracy by remember { mutableDoubleStateOf(0.0) }
     var gpsReady by remember { mutableStateOf(false) }
@@ -247,12 +249,94 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
                 }
             }
         }
+        WeeklyActivityCard(rides)
         Button(onClick = onOpenMap, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) { Text("Jelajahi peta  →") }
         Text("Perekaman GPS berjalan dengan notifikasi saat layar mati. Pastikan izin lokasi diberikan dan GPS perangkat aktif.")
         Text("Riwayat disimpan lokal. Rekaman GPS dapat diekspor ke GPX dari menu Riwayat.", style = MaterialTheme.typography.bodySmall)
     }
 }
 
+
+
+@Composable
+private fun WeeklyActivityCard(rides: List<com.harmanibike.ridenavigator.data.RideEntity>) {
+    val today = remember {
+        java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+    val dayMillis = 24L * 60L * 60L * 1000L
+    val dailyDistances = remember(rides, today) {
+        (6 downTo 0).map { offset ->
+            val start = today - offset * dayMillis
+            val end = start + dayMillis
+            val distance = rides.filter { it.startedAt >= start && it.startedAt < end }.sumOf { it.distanceMeters }
+            val label = java.text.SimpleDateFormat("EE", java.util.Locale("id", "ID"))
+                .format(java.util.Date(start)).replaceFirstChar { it.uppercase() }
+            label to distance
+        }
+    }
+    val weekStart = today - 6L * dayMillis
+    val weeklyRides = rides.filter { it.startedAt >= weekStart && it.startedAt < today + dayMillis }
+    val totalDistance = weeklyRides.sumOf { it.distanceMeters }
+    val totalElevation = weeklyRides.sumOf { it.elevationGainMeters }
+    val maxDistance = dailyDistances.maxOfOrNull { it.second }?.coerceAtLeast(1.0) ?: 1.0
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Aktivitas 7 hari", style = MaterialTheme.typography.titleMedium)
+                Text("Minggu ini", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column {
+                    Text("JARAK", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("%.1f km".format(totalDistance / 1000.0), style = MaterialTheme.typography.titleLarge)
+                }
+                Column {
+                    Text("RIDE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${weeklyRides.size}", style = MaterialTheme.typography.titleLarge)
+                }
+                Column {
+                    Text("ELEVASI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${totalElevation.toInt()} m", style = MaterialTheme.typography.titleLarge)
+                }
+            }
+            Canvas(Modifier.fillMaxWidth().height(88.dp)) {
+                val slot = size.width / 7f
+                val barWidth = slot * 0.48f
+                dailyDistances.forEachIndexed { index, entry ->
+                    val barHeight = (entry.second / maxDistance).toFloat() * (size.height - 20f)
+                    val left = index * slot + (slot - barWidth) / 2f
+                    drawRoundRect(
+                        color = if (entry.second > 0.0) androidx.compose.ui.graphics.Color(0xFFFF5A1F)
+                            else MaterialTheme.colorScheme.surfaceVariant,
+                        topLeft = androidx.compose.ui.geometry.Offset(left, size.height - 18f - barHeight),
+                        size = androidx.compose.ui.geometry.Size(barWidth, barHeight.coerceAtLeast(3f)),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f)
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                dailyDistances.forEach { (label, _) ->
+                    Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (weeklyRides.isEmpty()) {
+                Text("Mulai rekam perjalanan untuk melihat perkembangan mingguanmu.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
 
 @Composable
 private fun ImportedRoutesScreen() {
