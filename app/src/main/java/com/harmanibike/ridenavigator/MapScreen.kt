@@ -19,8 +19,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -48,6 +51,7 @@ import org.maplibre.android.annotations.Polyline
 import org.maplibre.android.annotations.PolylineOptions
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.MapLibreMap
 import com.harmanibike.ridenavigator.data.GpxImporter
@@ -64,8 +68,13 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var currentMarker by remember { mutableStateOf<Marker?>(null) }
     var routeLine by remember { mutableStateOf<Polyline?>(null) }
+    val routeDirectory = remember(context) { File(context.filesDir, "routes") }
+    var routeFiles by remember { mutableStateOf(emptyList<String>()) }
+    var selectedRouteFile by remember { mutableStateOf<String?>(null) }
     var savedRouteName by remember { mutableStateOf<String?>(null) }
     var savedRoutePoints by remember { mutableStateOf(emptyList<LatLng>()) }
+    var startRouteMarker by remember { mutableStateOf<Marker?>(null) }
+    var endRouteMarker by remember { mutableStateOf<Marker?>(null) }
     var online by remember { mutableStateOf(false) }
     var locationGranted by remember {
         mutableStateOf(
@@ -76,23 +85,36 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
     var mapError by remember { mutableStateOf(false) }
 
     LaunchedEffect(context) {
-        val routeData = withContext(Dispatchers.IO) {
-            val directory = File(context.filesDir, "routes")
-            directory.listFiles { file -> file.isFile && file.extension.equals("gpx", true) }
-                ?.maxByOrNull { it.lastModified() }
-                ?.let { file ->
-                    runCatching {
-                        file.inputStream().use { GpxImporter.parse(it) }
-                    }.getOrNull()
-                }
+        val files = withContext(Dispatchers.IO) {
+            routeDirectory.listFiles { file -> file.isFile && file.extension.equals("gpx", true) }
+                ?.sortedByDescending { it.lastModified() }
+                ?.map { it.name } ?: emptyList()
         }
-        if (routeData != null) {
-            savedRouteName = routeData.name
-            // Bound rendering work on low-memory phones while preserving the route shape.
-            val source = routeData.points
-            val stride = (source.size / 2500).coerceAtLeast(1)
-            savedRoutePoints = source.filterIndexed { index, _ -> index % stride == 0 || index == source.lastIndex }
-                .map { LatLng(it.latitude, it.longitude) }
+        routeFiles = files
+        if (selectedRouteFile == null || selectedRouteFile !in files) {
+            selectedRouteFile = files.firstOrNull()
+        }
+    }
+
+    LaunchedEffect(selectedRouteFile) {
+        val fileName = selectedRouteFile
+        if (fileName == null) {
+            savedRouteName = null
+            savedRoutePoints = emptyList()
+        } else {
+            val routeData = withContext(Dispatchers.IO) {
+                runCatching {
+                    File(routeDirectory, fileName).inputStream().use { GpxImporter.parse(it) }
+                }.getOrNull()
+            }
+            if (selectedRouteFile == fileName) {
+                savedRouteName = routeData?.name ?: fileName
+                // Limit map annotations to keep rendering responsive on entry-level phones.
+                val source = routeData?.points.orEmpty()
+                val stride = (source.size / 2500).coerceAtLeast(1)
+                savedRoutePoints = source.filterIndexed { index, _ -> index % stride == 0 || index == source.lastIndex }
+                    .map { LatLng(it.latitude, it.longitude) }
+            }
         }
     }
 
@@ -168,14 +190,34 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
     LaunchedEffect(map, savedRoutePoints) {
         val activeMap = map ?: return@LaunchedEffect
         routeLine?.let { activeMap.removeAnnotation(it) }
+        startRouteMarker?.let { activeMap.removeAnnotation(it) }
+        endRouteMarker?.let { activeMap.removeAnnotation(it) }
         routeLine = null
+        startRouteMarker = null
+        endRouteMarker = null
         if (savedRoutePoints.size >= 2) {
             routeLine = activeMap.addPolyline(
-                org.maplibre.android.annotations.PolylineOptions()
+                PolylineOptions()
                     .addAll(savedRoutePoints)
                     .color(android.graphics.Color.rgb(255, 90, 31))
                     .width(5f)
             )
+            startRouteMarker = activeMap.addMarker(
+                MarkerOptions().position(savedRoutePoints.first()).title("Titik awal")
+            )
+            endRouteMarker = activeMap.addMarker(
+                MarkerOptions().position(savedRoutePoints.last()).title("Titik akhir")
+            )
+        }
+    }
+
+    fun fitSavedRoute() {
+        val activeMap = map ?: return
+        if (savedRoutePoints.size < 2) return
+        val boundsBuilder = LatLngBounds.Builder()
+        savedRoutePoints.forEach { boundsBuilder.include(it) }
+        runCatching {
+            activeMap.animateCamera(CameraUpdateFactory.newLatLngBounds(boundsBuilder.build(), 90))
         }
     }
 
@@ -246,10 +288,42 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
                 )
                 Text("Mode peta: $mapMode", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    savedRouteName?.let { "Garis rute: $it" } ?: "Impor GPX untuk menampilkan garis rute",
+                    savedRouteName?.let { "Rute aktif: $it" } ?: "Impor GPX untuk menampilkan garis rute",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+
+        if (routeFiles.isNotEmpty()) {
+            Card(
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 118.dp, end = 76.dp),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Text("Pilih rute GPX", style = MaterialTheme.typography.labelLarge)
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        routeFiles.forEach { fileName ->
+                            FilterChip(
+                                selected = selectedRouteFile == fileName,
+                                onClick = { selectedRouteFile = fileName },
+                                label = { Text(fileName.removeSuffix(".gpx").take(18), maxLines = 1) }
+                            )
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(savedRouteName ?: "Memuat rute…", style = MaterialTheme.typography.labelSmall)
+                        TextButton(onClick = { fitSavedRoute() }, enabled = savedRoutePoints.size >= 2) {
+                            Text("Lihat seluruh rute")
+                        }
+                    }
+                }
             }
         }
 
