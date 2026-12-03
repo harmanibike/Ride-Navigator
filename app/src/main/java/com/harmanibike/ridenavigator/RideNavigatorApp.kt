@@ -14,6 +14,8 @@ class RideNavigatorApp : Application() {
             applicationContext,
             RideDatabase::class.java,
             "ride_navigator.db"
-        ).build()
+        )
+            .addMigrations(RideDatabase.MIGRATION_1_2)
+            .build()
     }
 }
