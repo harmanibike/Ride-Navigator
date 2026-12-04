@@ -568,6 +568,18 @@ private fun ImportedRoutesScreen() {
         item {
             Text("Rute tersimpan", style = MaterialTheme.typography.headlineMedium)
             Text("Impor GPX dari perangkat. File disimpan secara lokal di aplikasi.")
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Dari mana mendapatkan GPX?", style = MaterialTheme.typography.titleSmall)
+                    Text("• Bikemap — cari rute sepeda dan gunakan ekspor GPX jika tersedia.")
+                    Text("• Komoot — rencanakan tur sepeda lalu ekspor sebagai GPX jika tersedia.")
+                    Text("• Ride with GPS — buat atau pilih rute, lalu unduh file GPX.")
+                    Text("Simpan file .gpx ke folder Download, kemudian pilih Impor file GPX di bawah. Ketersediaan ekspor mengikuti fitur dan jenis akun masing-masing layanan.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             Button(onClick = { importLauncher.launch(arrayOf("application/gpx+xml", "application/xml", "text/xml", "*/*")) }, modifier = Modifier.fillMaxWidth()) {
                 Text("Impor file GPX")
             }
