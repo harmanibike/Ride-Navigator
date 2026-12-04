@@ -63,6 +63,7 @@ import org.maplibre.android.maps.MapLibreMap
 import com.harmanibike.ridenavigator.data.GpxImporter
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private const val MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
@@ -94,8 +95,19 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
     }
     var mapError by remember { mutableStateOf(false) }
     var currentLocation by remember { mutableStateOf<Location?>(null) }
+    var offRouteConfirmed by remember { mutableStateOf(false) }
     val routeDeviationMeters = remember(currentLocation, savedRoutePoints) {
         currentLocation?.let { location -> distanceToRouteMeters(location, savedRoutePoints) }
+    }
+
+    LaunchedEffect(routeDeviationMeters, selectedRouteFile) {
+        val deviation = routeDeviationMeters
+        if (deviation != null && deviation > 60.0) {
+            delay(5_000L)
+            if (routeDeviationMeters != null && routeDeviationMeters > 60.0) offRouteConfirmed = true
+        } else if (deviation == null || deviation < 45.0) {
+            offRouteConfirmed = false
+        }
     }
 
     LaunchedEffect(context) {
@@ -324,7 +336,7 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
                         routeDeviationMeters == null -> "Menunggu GPS untuk memeriksa jalur"
                         routeDeviationMeters <= 30.0 -> "✓ Di jalur • ${routeDeviationMeters.toInt()} m dari garis rute"
                         routeDeviationMeters <= 60.0 -> "Mendekati batas jalur • ${routeDeviationMeters.toInt()} m"
-                        else -> "⚠ Keluar jalur • ${routeDeviationMeters.toInt()} m dari rute"
+                        else -> if (offRouteConfirmed) "⚠ Keluar jalur • ${routeDeviationMeters.toInt()} m dari rute" else "Memeriksa posisi • ${routeDeviationMeters.toInt()} m dari rute"
                     }
                     Text(
                         deviationText,
@@ -333,7 +345,7 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
                             routeDeviationMeters == null -> MaterialTheme.colorScheme.onSurfaceVariant
                             routeDeviationMeters <= 30.0 -> Color(0xFF16865B)
                             routeDeviationMeters <= 60.0 -> Color(0xFFE09A24)
-                            else -> MaterialTheme.colorScheme.error
+                            else -> if (offRouteConfirmed) MaterialTheme.colorScheme.error else Color(0xFFE09A24)
                         }
                     )
                 }
