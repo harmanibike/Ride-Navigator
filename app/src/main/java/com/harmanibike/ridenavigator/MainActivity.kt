@@ -94,19 +94,11 @@ private fun RideNavigatorScreen() {
                 containerColor = MaterialTheme.colorScheme.surface,
                 contentColor = MaterialTheme.colorScheme.onSurface
             ) {
-                val tabSymbols = listOf("⌂", "◎", "↗", "▤", "⚙")
                 tabs.forEachIndexed { index, label ->
                     NavigationBarItem(
                         selected = selectedTab == index,
                         onClick = { selectedTab = index },
-                        icon = {
-                            Text(
-                                tabSymbols[index],
-                                fontSize = 36.sp,
-                                lineHeight = 40.sp,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
-                            )
-                        },
+                        icon = { NavigationTabIcon(index = index, selected = selectedTab == index) },
                         label = { Text(label, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = if (selectedTab == index) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium) }
                     )
                 }
@@ -128,6 +120,65 @@ private fun RideNavigatorScreen() {
                     onMapModeSelected = { scope.launch { repository.saveMapMode(it) } },
                     onVoiceChanged = { scope.launch { repository.saveVoiceEnabled(it) } }
                 )
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun NavigationTabIcon(index: Int, selected: Boolean) {
+    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    Canvas(Modifier.padding(top = 2.dp).height(30.dp).fillMaxWidth(0.42f)) {
+        val w = size.width
+        val h = size.height
+        val stroke = 2.3.dp.toPx()
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
+            drawLine(tint, androidx.compose.ui.geometry.Offset(x1, y1), androidx.compose.ui.geometry.Offset(x2, y2), strokeWidth = stroke, cap = StrokeCap.Round)
+        }
+        when (index) {
+            0 -> {
+                val p = Path().apply {
+                    moveTo(w * .14f, h * .46f); lineTo(w * .5f, h * .13f); lineTo(w * .86f, h * .46f)
+                    moveTo(w * .25f, h * .42f); lineTo(w * .25f, h * .88f); lineTo(w * .75f, h * .88f); lineTo(w * .75f, h * .42f)
+                    moveTo(w * .44f, h * .88f); lineTo(w * .44f, h * .62f); lineTo(w * .56f, h * .62f); lineTo(w * .56f, h * .88f)
+                }
+                drawPath(p, tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            }
+            1 -> {
+                val p = Path().apply {
+                    moveTo(w * .12f, h * .22f); lineTo(w * .38f, h * .12f); lineTo(w * .62f, h * .22f); lineTo(w * .88f, h * .12f)
+                    lineTo(w * .88f, h * .78f); lineTo(w * .62f, h * .88f); lineTo(w * .38f, h * .78f); lineTo(w * .12f, h * .88f); close()
+                    moveTo(w * .38f, h * .12f); lineTo(w * .38f, h * .78f)
+                    moveTo(w * .62f, h * .22f); lineTo(w * .62f, h * .88f)
+                }
+                drawPath(p, tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            }
+            2 -> {
+                val p = Path().apply {
+                    moveTo(w * .18f, h * .78f); cubicTo(w * .32f, h * .62f, w * .32f, h * .38f, w * .5f, h * .5f)
+                    cubicTo(w * .68f, h * .62f, w * .68f, h * .28f, w * .84f, h * .2f)
+                }
+                drawPath(p, tint, style = Stroke(width = stroke, cap = StrokeCap.Round))
+                drawCircle(tint, radius = stroke * 1.65f, center = androidx.compose.ui.geometry.Offset(w * .17f, h * .79f))
+                drawCircle(tint, radius = stroke * 1.65f, center = androidx.compose.ui.geometry.Offset(w * .84f, h * .19f))
+            }
+            3 -> {
+                drawCircle(tint, radius = h * .36f, center = androidx.compose.ui.geometry.Offset(w * .5f, h * .5f), style = Stroke(width = stroke))
+                line(w * .5f, h * .28f, w * .5f, h * .5f)
+                line(w * .5f, h * .5f, w * .67f, h * .61f)
+            }
+            else -> {
+                val center = androidx.compose.ui.geometry.Offset(w * .5f, h * .5f)
+                drawCircle(tint, radius = h * .31f, center = center, style = Stroke(width = stroke))
+                drawCircle(tint, radius = h * .11f, center = center, style = Stroke(width = stroke))
+                for (i in 0 until 8) {
+                    val angle = Math.toRadians(i * 45.0)
+                    val inner = h * .37f
+                    val outer = h * .47f
+                    line(w * .5f + kotlin.math.cos(angle).toFloat() * inner, h * .5f + kotlin.math.sin(angle).toFloat() * inner,
+                        w * .5f + kotlin.math.cos(angle).toFloat() * outer, h * .5f + kotlin.math.sin(angle).toFloat() * outer)
+                }
             }
         }
     }
