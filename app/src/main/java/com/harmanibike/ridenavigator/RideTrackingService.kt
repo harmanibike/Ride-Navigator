@@ -31,6 +31,7 @@ class RideTrackingService : Service(), LocationListener {
         const val ACTION_PAUSE = "com.harmanibike.ridenavigator.PAUSE"
         const val ACTION_RESUME = "com.harmanibike.ridenavigator.RESUME"
         const val ACTION_STOP = "com.harmanibike.ridenavigator.STOP"
+        const val ACTION_RECOVER = "com.harmanibike.ridenavigator.RECOVER"
         const val ACTION_UPDATE = "com.harmanibike.ridenavigator.UPDATE"
         const val EXTRA_SPEED = "speed_kmh"
         const val EXTRA_DISTANCE = "distance_m"
@@ -85,6 +86,7 @@ class RideTrackingService : Service(), LocationListener {
             ACTION_PAUSE -> pauseRide()
             ACTION_RESUME -> resumeRide()
             ACTION_STOP -> stopRide()
+            ACTION_RECOVER -> recoverRide()
         }
         return START_NOT_STICKY
     }
@@ -137,6 +139,52 @@ class RideTrackingService : Service(), LocationListener {
         startForeground(NOTIFICATION_ID, notification("Mencatat perjalanan"))
         requestGps()
         publish()
+    }
+
+    private fun recoverRide() {
+        if (startedAt != 0L) return
+        serviceScope.launch {
+            persistenceMutex.withLock {
+                val dao = (application as RideNavigatorApp).database.rideDao()
+                val session = dao.getActiveSession() ?: return@withLock
+                val points = dao.getActivePoints()
+                withContext(Dispatchers.Main) {
+                    if (startedAt != 0L) return@withContext
+                    bikeType = session.bikeType
+                    rideStartedAt = session.startedAt
+                    val now = SystemClock.elapsedRealtime()
+                    startedAt = (now - session.elapsedMillis).coerceAtLeast(1L)
+                    distanceMeters = session.distanceMeters
+                    elevationGainMeters = session.elevationGainMeters
+                    maxSpeedKmh = session.maxSpeedKmh
+                    pausedTotal = 0L
+                    autoPausedTotal = 0L
+                    autoPaused = false
+                    autoPausedAt = 0L
+                    isPaused = session.isPaused
+                    pausedAt = if (isPaused) now else 0L
+                    stopRequested = false
+                    lastLocation = null
+                    lastRecordedLocation = null
+                    lastRecordedElapsedNanos = 0L
+                    lastRecordedBearing = null
+                    recordedPoints.clear()
+                    recordedPoints.addAll(points.map {
+                        RidePointEntity(
+                            rideId = 0L,
+                            latitude = it.latitude,
+                            longitude = it.longitude,
+                            altitudeMeters = it.altitudeMeters,
+                            accuracyMeters = it.accuracyMeters,
+                            recordedAt = it.recordedAt
+                        )
+                    })
+                    startForeground(NOTIFICATION_ID, notification("Melanjutkan perjalanan tersimpan"))
+                    if (!isPaused) requestGps()
+                    publish()
+                }
+            }
+        }
     }
 
     private fun requestGps() {
