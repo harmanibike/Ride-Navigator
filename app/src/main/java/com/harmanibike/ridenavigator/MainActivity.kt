@@ -130,55 +130,53 @@ private fun RideNavigatorScreen() {
 @Composable
 private fun NavigationTabIcon(index: Int, selected: Boolean) {
     val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-    Canvas(Modifier.padding(top = 2.dp).height(30.dp).fillMaxWidth(0.42f)) {
-        val w = size.width
-        val h = size.height
-        val stroke = 2.3.dp.toPx()
+    Canvas(Modifier.padding(top = 1.dp).size(32.dp)) {
+        val unit = size.minDimension
+        val left = (size.width - unit) / 2f
+        val top = (size.height - unit) / 2f
+        fun point(x: Float, y: Float) = androidx.compose.ui.geometry.Offset(left + unit * x, top + unit * y)
+        val stroke = 2.1.dp.toPx()
         fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
-            drawLine(tint, androidx.compose.ui.geometry.Offset(x1, y1), androidx.compose.ui.geometry.Offset(x2, y2), strokeWidth = stroke, cap = StrokeCap.Round)
+            drawLine(tint, point(x1, y1), point(x2, y2), strokeWidth = stroke, cap = StrokeCap.Round)
+        }
+        fun path(block: Path.() -> Unit) {
+            drawPath(Path().apply(block), tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
         }
         when (index) {
-            0 -> {
-                val p = Path().apply {
-                    moveTo(w * .14f, h * .46f); lineTo(w * .5f, h * .13f); lineTo(w * .86f, h * .46f)
-                    moveTo(w * .25f, h * .42f); lineTo(w * .25f, h * .88f); lineTo(w * .75f, h * .88f); lineTo(w * .75f, h * .42f)
-                    moveTo(w * .44f, h * .88f); lineTo(w * .44f, h * .62f); lineTo(w * .56f, h * .62f); lineTo(w * .56f, h * .88f)
-                }
-                drawPath(p, tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            0 -> path {
+                moveTo(.13f, .46f); lineTo(.5f, .15f); lineTo(.87f, .46f)
+                moveTo(.23f, .43f); lineTo(.23f, .85f); lineTo(.77f, .85f); lineTo(.77f, .43f)
+                moveTo(.44f, .85f); lineTo(.44f, .62f); lineTo(.56f, .62f); lineTo(.56f, .85f)
             }
-            1 -> {
-                val p = Path().apply {
-                    moveTo(w * .12f, h * .22f); lineTo(w * .38f, h * .12f); lineTo(w * .62f, h * .22f); lineTo(w * .88f, h * .12f)
-                    lineTo(w * .88f, h * .78f); lineTo(w * .62f, h * .88f); lineTo(w * .38f, h * .78f); lineTo(w * .12f, h * .88f); close()
-                    moveTo(w * .38f, h * .12f); lineTo(w * .38f, h * .78f)
-                    moveTo(w * .62f, h * .22f); lineTo(w * .62f, h * .88f)
-                }
-                drawPath(p, tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            1 -> path {
+                moveTo(.13f, .23f); lineTo(.38f, .14f); lineTo(.62f, .23f); lineTo(.87f, .14f)
+                lineTo(.87f, .77f); lineTo(.62f, .86f); lineTo(.38f, .77f); lineTo(.13f, .86f); close()
+                moveTo(.38f, .14f); lineTo(.38f, .77f)
+                moveTo(.62f, .23f); lineTo(.62f, .86f)
             }
             2 -> {
-                val p = Path().apply {
-                    moveTo(w * .18f, h * .78f); cubicTo(w * .32f, h * .62f, w * .32f, h * .38f, w * .5f, h * .5f)
-                    cubicTo(w * .68f, h * .62f, w * .68f, h * .28f, w * .84f, h * .2f)
+                path {
+                    moveTo(.17f, .78f)
+                    cubicTo(.31f, .72f, .30f, .39f, .48f, .50f)
+                    cubicTo(.65f, .62f, .67f, .31f, .83f, .20f)
                 }
-                drawPath(p, tint, style = Stroke(width = stroke, cap = StrokeCap.Round))
-                drawCircle(tint, radius = stroke * 1.65f, center = androidx.compose.ui.geometry.Offset(w * .17f, h * .79f))
-                drawCircle(tint, radius = stroke * 1.65f, center = androidx.compose.ui.geometry.Offset(w * .84f, h * .19f))
+                drawCircle(tint, stroke * 1.45f, point(.17f, .78f))
+                drawCircle(tint, stroke * 1.45f, point(.83f, .20f))
             }
             3 -> {
-                drawCircle(tint, radius = h * .36f, center = androidx.compose.ui.geometry.Offset(w * .5f, h * .5f), style = Stroke(width = stroke))
-                line(w * .5f, h * .28f, w * .5f, h * .5f)
-                line(w * .5f, h * .5f, w * .67f, h * .61f)
+                drawCircle(tint, unit * .36f, point(.5f, .5f), style = Stroke(width = stroke))
+                line(.5f, .28f, .5f, .5f)
+                line(.5f, .5f, .67f, .61f)
             }
             else -> {
-                val center = androidx.compose.ui.geometry.Offset(w * .5f, h * .5f)
-                drawCircle(tint, radius = h * .31f, center = center, style = Stroke(width = stroke))
-                drawCircle(tint, radius = h * .11f, center = center, style = Stroke(width = stroke))
+                val center = point(.5f, .5f)
+                drawCircle(tint, unit * .29f, center, style = Stroke(width = stroke))
+                drawCircle(tint, unit * .105f, center, style = Stroke(width = stroke))
                 for (i in 0 until 8) {
                     val angle = Math.toRadians(i * 45.0)
-                    val inner = h * .37f
-                    val outer = h * .47f
-                    line(w * .5f + kotlin.math.cos(angle).toFloat() * inner, h * .5f + kotlin.math.sin(angle).toFloat() * inner,
-                        w * .5f + kotlin.math.cos(angle).toFloat() * outer, h * .5f + kotlin.math.sin(angle).toFloat() * outer)
+                    val dx = kotlin.math.cos(angle).toFloat()
+                    val dy = kotlin.math.sin(angle).toFloat()
+                    line(.5f + dx * .35f, .5f + dy * .35f, .5f + dx * .45f, .5f + dy * .45f)
                 }
             }
         }
