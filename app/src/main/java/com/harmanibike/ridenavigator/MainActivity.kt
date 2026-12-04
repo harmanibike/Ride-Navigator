@@ -90,6 +90,7 @@ private fun RideNavigatorScreen() {
     Scaffold(
         bottomBar = {
             NavigationBar(
+                modifier = Modifier.height(88.dp),
                 containerColor = MaterialTheme.colorScheme.surface,
                 contentColor = MaterialTheme.colorScheme.onSurface
             ) {
@@ -101,12 +102,12 @@ private fun RideNavigatorScreen() {
                         icon = {
                             Text(
                                 tabSymbols[index],
-                                fontSize = 32.sp,
-                                lineHeight = 36.sp,
+                                fontSize = 36.sp,
+                                lineHeight = 40.sp,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
                             )
                         },
-                        label = { Text(label, style = MaterialTheme.typography.labelMedium) }
+                        label = { Text(label, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = if (selectedTab == index) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium) }
                     )
                 }
             }
