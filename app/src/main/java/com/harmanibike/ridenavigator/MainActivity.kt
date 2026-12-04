@@ -116,7 +116,11 @@ private fun RideNavigatorScreen() {
             when (selectedTab) {
                 0 -> HomeScreen(settings, onOpenMap = { selectedTab = 1 })
                 1 -> MapScreen(mapMode = settings.mapMode, voiceEnabled = settings.voiceEnabled, onStartRide = { selectedTab = 0 }, onOpenRoutes = { selectedTab = 2 })
-                2 -> ImportedRoutesScreen()
+                2 -> ImportedRoutesScreen(onOpenOnMap = { fileName ->
+                    context.getSharedPreferences("ride_navigator", Context.MODE_PRIVATE)
+                        .edit().putString("selected_gpx_route", fileName).apply()
+                    selectedTab = 1
+                })
                 3 -> RideHistoryScreen()
                 else -> SettingsScreen(
                     settings = settings,
@@ -519,7 +523,7 @@ private fun WeeklyActivityCard(rides: List<com.harmanibike.ridenavigator.data.Ri
 }
 
 @Composable
-private fun ImportedRoutesScreen() {
+private fun ImportedRoutesScreen(onOpenOnMap: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val routeDirectory = remember(context) { File(context.filesDir, "routes").apply { mkdirs() } }
@@ -631,6 +635,7 @@ private fun ImportedRoutesScreen() {
                     Text("${"%.2f".format(route.distanceMeters / 1000.0)} km • ${route.points.size} titik")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { selectedRoute = item }) { Text("Lihat jalur") }
+                        TextButton(onClick = { onOpenOnMap(file.name) }) { Text("Buka di peta") }
                         TextButton(onClick = {
                             selectedRoute = item
                             exportLauncher.launch("${route.name.replace(Regex("[^A-Za-z0-9_-]"), "_").take(40).ifBlank { "rute" }}.gpx")
