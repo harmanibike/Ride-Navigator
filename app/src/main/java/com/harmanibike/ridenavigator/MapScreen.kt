@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -98,6 +100,9 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
     var offRouteConfirmed by remember { mutableStateOf(false) }
     val routeDeviationMeters = remember(currentLocation, savedRoutePoints) {
         currentLocation?.let { location -> distanceToRouteMeters(location, savedRoutePoints) }
+    }
+    val nextTurnGuidance = remember(currentLocation, savedRoutePoints) {
+        currentLocation?.let { location -> nextGpxTurnGuidance(location, savedRoutePoints) }
     }
 
     LaunchedEffect(routeDeviationMeters, selectedRouteFile) {
@@ -348,6 +353,13 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
                             else -> if (offRouteConfirmed) MaterialTheme.colorScheme.error else Color(0xFFE09A24)
                         }
                     )
+                    if (routeDeviationMeters != null && routeDeviationMeters <= 60.0) {
+                        Text(
+                            nextTurnGuidance ?: "Ikuti jalur GPX",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
         }
@@ -407,7 +419,7 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
             }
         }
 
-        Button(
+        FloatingActionButton(
             onClick = {
                 if (!locationGranted) {
                     permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
@@ -422,9 +434,11 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
                     }
                 }
             },
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp)
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 14.dp),
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
         ) {
-            Text(if (locationGranted) "◎" else "Aktifkan GPS")
+            Text(if (locationGranted) "◎" else "＋", fontSize = 34.sp, lineHeight = 38.sp)
         }
 
         Card(
@@ -509,3 +523,37 @@ private fun getLastKnownLocation(context: Context): Location? {
 }
 
 private fun formatRouteDistance(meters: Double): String = if (meters >= 1000.0) String.format(java.util.Locale("id", "ID"), "%.2f km", meters / 1000.0) else "${meters.toInt()} m"
+
+private fun nextGpxTurnGuidance(location: Location, points: List<LatLng>): String? {
+    if (points.size < 4) return null
+    var nearestIndex = 0
+    var nearestDistance = Float.MAX_VALUE
+    val result = FloatArray(1)
+    points.forEachIndexed { index, point ->
+        Location.distanceBetween(location.latitude, location.longitude, point.latitude, point.longitude, result)
+        if (result[0] < nearestDistance) { nearestDistance = result[0]; nearestIndex = index }
+    }
+    fun bearing(from: LatLng, to: LatLng): Double {
+        val lat1 = Math.toRadians(from.latitude)
+        val lat2 = Math.toRadians(to.latitude)
+        val deltaLon = Math.toRadians(to.longitude - from.longitude)
+        val y = kotlin.math.sin(deltaLon) * kotlin.math.cos(lat2)
+        val x = kotlin.math.cos(lat1) * kotlin.math.sin(lat2) - kotlin.math.sin(lat1) * kotlin.math.cos(lat2) * kotlin.math.cos(deltaLon)
+        return (Math.toDegrees(kotlin.math.atan2(y, x)) + 360.0) % 360.0
+    }
+    var distanceToTurn = 0.0
+    val searchEnd = (nearestIndex + 100).coerceAtMost(points.lastIndex - 1)
+    for (index in (nearestIndex + 1)..searchEnd) {
+        val previous = points[index - 1]; val current = points[index]; val next = points[index + 1]
+        Location.distanceBetween(previous.latitude, previous.longitude, current.latitude, current.longitude, result)
+        distanceToTurn += result[0]
+        val incoming = bearing(previous, current); val outgoing = bearing(current, next)
+        val signed = ((outgoing - incoming + 540.0) % 360.0) - 180.0
+        if (kotlin.math.abs(signed) >= 38.0 && kotlin.math.abs(signed) <= 150.0) {
+            val direction = if (signed > 0) "kanan" else "kiri"
+            val distanceText = if (distanceToTurn >= 1000.0) String.format(java.util.Locale("id", "ID"), "%.1f km", distanceToTurn / 1000.0) else "${distanceToTurn.toInt()} m"
+            return "Perkiraan belok $direction dalam $distanceText"
+        }
+    }
+    return "Ikuti jalur GPX • belum ada belokan dekat"
+}
