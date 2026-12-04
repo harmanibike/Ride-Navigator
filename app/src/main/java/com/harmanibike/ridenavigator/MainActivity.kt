@@ -253,7 +253,7 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
         locationPermissionGranted = granted
         if (granted) {
             val manager = context.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
-            gpsProviderEnabled = runCatching { manager.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) }.getOrDefault(false)
+            gpsProviderEnabled = runCatching { manager.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) || manager.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)
             ContextCompat.startForegroundService(context, Intent(context, RideTrackingService::class.java).putExtra(RideTrackingService.EXTRA_BIKE_TYPE, settings.bikeType).setAction(RideTrackingService.ACTION_START))
             recording = true
         }
