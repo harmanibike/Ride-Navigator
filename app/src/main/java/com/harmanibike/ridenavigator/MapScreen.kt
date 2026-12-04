@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
@@ -324,7 +325,7 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text("Jelajahi rute sepeda", style = MaterialTheme.typography.titleMedium)
+                Text("Jelajahi rute sepeda", style = MaterialTheme.typography.titleLarge)
                 Text(
                     if (online) "● Online • Peta tersedia" else "● Offline • GPS tetap aktif",
                     color = if (online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
@@ -373,7 +374,7 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
                     Modifier.fillMaxWidth().padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    Text("Pilih rute GPX", style = MaterialTheme.typography.labelLarge)
+                    Text("Pilih rute GPX", style = MaterialTheme.typography.titleSmall)
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -434,11 +435,11 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
                     }
                 }
             },
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 14.dp),
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).size(68.dp),
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
         ) {
-            Text(if (locationGranted) "◎" else "＋", fontSize = 34.sp, lineHeight = 38.sp)
+            Text(if (locationGranted) "◎" else "＋", fontSize = 40.sp, lineHeight = 44.sp)
         }
 
         Card(
