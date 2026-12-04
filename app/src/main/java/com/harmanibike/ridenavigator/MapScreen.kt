@@ -158,9 +158,11 @@ fun MapScreen(mapMode: String, voiceEnabled: Boolean, onStartRide: () -> Unit, o
                 ?.map { it.name } ?: emptyList()
         }
         routeFiles = files
-        if (selectedRouteFile == null || selectedRouteFile !in files) {
-            selectedRouteFile = files.firstOrNull()
-        }
+        val requestedRoute = context.getSharedPreferences("ride_navigator", Context.MODE_PRIVATE)
+            .getString("selected_gpx_route", null)
+        selectedRouteFile = requestedRoute?.takeIf { it in files }
+            ?: selectedRouteFile?.takeIf { it in files }
+            ?: files.firstOrNull()
     }
 
     LaunchedEffect(selectedRouteFile) {
@@ -417,7 +419,11 @@ fun MapScreen(mapMode: String, voiceEnabled: Boolean, onStartRide: () -> Unit, o
                         routeFiles.forEach { fileName ->
                             FilterChip(
                                 selected = selectedRouteFile == fileName,
-                                onClick = { selectedRouteFile = fileName },
+                                onClick = {
+                                    selectedRouteFile = fileName
+                                    context.getSharedPreferences("ride_navigator", Context.MODE_PRIVATE)
+                                        .edit().putString("selected_gpx_route", fileName).apply()
+                                },
                                 label = { Text(fileName.removeSuffix(".gpx").take(18), maxLines = 1) }
                             )
                         }
