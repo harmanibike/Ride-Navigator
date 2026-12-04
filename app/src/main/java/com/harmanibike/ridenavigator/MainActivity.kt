@@ -23,6 +23,7 @@ import com.harmanibike.ridenavigator.data.RideBackupManager
 import com.harmanibike.ridenavigator.data.RidePointEntity
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -615,7 +616,7 @@ private fun RideHistoryScreen() {
                 }
             }
             Text("Filter jenis sepeda", style = MaterialTheme.typography.titleSmall)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("Semua", "MTB", "Road Bike", "Gravel", "City Bike", "Touring", "Folding Bike").forEach { bike ->
                     FilterChip(
                         selected = selectedBikeFilter == bike,
