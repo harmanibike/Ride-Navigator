@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
+import android.speech.tts.TextToSpeech
 import android.location.LocationListener
 import android.net.ConnectivityManager
 import android.net.Network
@@ -65,6 +66,7 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.MapLibreMap
 import com.harmanibike.ridenavigator.data.GpxImporter
 import java.io.File
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -72,7 +74,7 @@ import kotlinx.coroutines.withContext
 private const val MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
 
 @Composable
-fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit) {
+fun MapScreen(mapMode: String, voiceEnabled: Boolean, onStartRide: () -> Unit, onOpenRoutes: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -97,6 +99,22 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
         )
     }
     var mapError by remember { mutableStateOf(false) }
+    var ttsReady by remember { mutableStateOf(false) }
+    var lastSpokenTurn by remember { mutableStateOf("") }
+    val textToSpeech = remember(context) {
+        TextToSpeech(context) { status ->
+            ttsReady = status == TextToSpeech.SUCCESS
+        }
+    }
+    DisposableEffect(textToSpeech) {
+        onDispose {
+            runCatching { textToSpeech.stop() }
+            textToSpeech.shutdown()
+        }
+    }
+    LaunchedEffect(ttsReady) {
+        if (ttsReady) textToSpeech.setLanguage(Locale("id", "ID"))
+    }
     var currentLocation by remember { mutableStateOf<Location?>(null) }
     var offRouteConfirmed by remember { mutableStateOf(false) }
     val routeDeviationMeters = remember(currentLocation, savedRoutePoints) {
@@ -104,6 +122,23 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
     }
     val nextTurnGuidance = remember(currentLocation, savedRoutePoints) {
         currentLocation?.let { location -> nextGpxTurnGuidance(location, savedRoutePoints) }
+    }
+
+    LaunchedEffect(voiceEnabled, ttsReady, nextTurnGuidance, routeDeviationMeters, selectedRouteFile) {
+        val guidance = nextTurnGuidance
+        val canAnnounce = voiceEnabled && ttsReady &&
+            routeDeviationMeters != null && routeDeviationMeters <= 60.0 &&
+            guidance?.startsWith("Perkiraan belok") == true
+        if (canAnnounce && guidance != null) {
+            val turnKey = guidance.substringBefore(" dalam ")
+            if (turnKey != lastSpokenTurn) {
+                textToSpeech.speak(guidance, TextToSpeech.QUEUE_FLUSH, null, "ride_turn_guidance")
+                lastSpokenTurn = turnKey
+            }
+        } else {
+            lastSpokenTurn = ""
+            if (!voiceEnabled) textToSpeech.stop()
+        }
     }
 
     LaunchedEffect(routeDeviationMeters, selectedRouteFile) {
@@ -551,6 +586,7 @@ private fun nextGpxTurnGuidance(location: Location, points: List<LatLng>): Strin
         val incoming = bearing(previous, current); val outgoing = bearing(current, next)
         val signed = ((outgoing - incoming + 540.0) % 360.0) - 180.0
         if (kotlin.math.abs(signed) >= 38.0 && kotlin.math.abs(signed) <= 150.0) {
+            if (distanceToTurn > 500.0) return "Ikuti jalur GPX"
             val direction = if (signed > 0) "kanan" else "kiri"
             val distanceText = if (distanceToTurn >= 1000.0) String.format(java.util.Locale("id", "ID"), "%.1f km", distanceToTurn / 1000.0) else "${distanceToTurn.toInt()} m"
             return "Perkiraan belok $direction dalam $distanceText"
