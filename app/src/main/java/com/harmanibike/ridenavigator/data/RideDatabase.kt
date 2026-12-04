@@ -10,6 +10,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.Update
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
@@ -94,8 +95,17 @@ interface RideDao {
     @Insert
     suspend fun insertActivePoint(point: ActiveRidePointEntity)
 
-    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
-    suspend fun saveActiveSession(session: ActiveRideSessionEntity)
+    @Insert
+    suspend fun insertActiveSession(session: ActiveRideSessionEntity)
+
+    @Update
+    suspend fun updateActiveSession(session: ActiveRideSessionEntity)
+
+    @Transaction
+    suspend fun saveActiveSession(session: ActiveRideSessionEntity) {
+        if (getActiveSession() == null) insertActiveSession(session)
+        else updateActiveSession(session)
+    }
 
     @Query("SELECT * FROM active_ride_session WHERE id = 1 LIMIT 1")
     suspend fun getActiveSession(): ActiveRideSessionEntity?
