@@ -74,6 +74,9 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
     var selectedRouteFile by remember { mutableStateOf<String?>(null) }
     var savedRouteName by remember { mutableStateOf<String?>(null) }
     var savedRoutePoints by remember { mutableStateOf(emptyList<LatLng>()) }
+    var savedRouteDistance by remember { mutableStateOf(0.0) }
+    var savedRouteAscent by remember { mutableStateOf(0.0) }
+    var savedRoutePointCount by remember { mutableStateOf(0) }
     var startRouteMarker by remember { mutableStateOf<Marker?>(null) }
     var endRouteMarker by remember { mutableStateOf<Marker?>(null) }
     var online by remember { mutableStateOf(false) }
@@ -102,6 +105,9 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
         if (fileName == null) {
             savedRouteName = null
             savedRoutePoints = emptyList()
+            savedRouteDistance = 0.0
+            savedRouteAscent = 0.0
+            savedRoutePointCount = 0
         } else {
             val routeData = withContext(Dispatchers.IO) {
                 runCatching {
@@ -110,8 +116,14 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
             }
             if (selectedRouteFile == fileName) {
                 savedRouteName = routeData?.name ?: fileName
-                // Limit map annotations to keep rendering responsive on entry-level phones.
                 val source = routeData?.points.orEmpty()
+                savedRouteDistance = routeData?.distanceMeters ?: 0.0
+                savedRoutePointCount = source.size
+                savedRouteAscent = source.zipWithNext().sumOf { (before, after) ->
+                    val delta = (after.elevationMeters ?: 0.0) - (before.elevationMeters ?: 0.0)
+                    if (before.elevationMeters != null && after.elevationMeters != null && delta in 0.8..15.0) delta else 0.0
+                }
+                // Limit map annotations to keep rendering responsive on entry-level phones.
                 val stride = (source.size / 2500).coerceAtLeast(1)
                 savedRoutePoints = source.filterIndexed { index, _ -> index % stride == 0 || index == source.lastIndex }
                     .map { LatLng(it.latitude, it.longitude) }
@@ -318,11 +330,14 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
                             )
                         }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(savedRouteName ?: "Memuat rute…", style = MaterialTheme.typography.labelSmall)
-                        TextButton(onClick = { fitSavedRoute() }, enabled = savedRoutePoints.size >= 2) {
-                            Text("Lihat seluruh rute")
-                        }
+                    Text(savedRouteName ?: "Memuat rute…", style = MaterialTheme.typography.labelSmall)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Text(formatRouteDistance(savedRouteDistance), style = MaterialTheme.typography.labelSmall)
+                        Text("↑ ${savedRouteAscent.toInt()} m", style = MaterialTheme.typography.labelSmall)
+                        Text("$savedRoutePointCount titik", style = MaterialTheme.typography.labelSmall)
+                    }
+                    TextButton(onClick = { fitSavedRoute() }, enabled = savedRoutePoints.size >= 2) {
+                        Text("Lihat seluruh rute")
                     }
                 }
             }
@@ -398,3 +413,5 @@ private fun getLastKnownLocation(context: Context): Location? {
         }.maxByOrNull { it.time }
     }.getOrNull()
 }
+
+private fun formatRouteDistance(meters: Double): String = if (meters >= 1000.0) String.format(java.util.Locale("id", "ID"), "%.2f km", meters / 1000.0) else "${meters.toInt()} m"
