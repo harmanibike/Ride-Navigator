@@ -35,6 +35,7 @@ class RideTrackingService : Service(), LocationListener {
     }
 
     private lateinit var locationManager: LocationManager
+    private var activeProvider: String = LocationManager.GPS_PROVIDER
     private var lastLocation: Location? = null
     private var distanceMeters = 0.0
     private var speedKmh = 0.0
@@ -84,12 +85,24 @@ class RideTrackingService : Service(), LocationListener {
     private fun requestGps() {
         if (isPaused) return
         try {
-            if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
-                checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            val hasFine = checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            val hasCoarse = checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (!hasFine && !hasCoarse) {
                 stopSelf()
                 return
             }
-            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this)
+            activeProvider = if (hasFine) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
+            if (!locationManager.isProviderEnabled(activeProvider)) {
+                val fallback = if (hasFine) LocationManager.NETWORK_PROVIDER else LocationManager.PASSIVE_PROVIDER
+                if (!locationManager.isProviderEnabled(fallback)) {
+                    gpsReady = false
+                    accuracyMeters = 0f
+                    publish()
+                    return
+                }
+                activeProvider = fallback
+            }
+            locationManager.requestLocationUpdates(activeProvider, 1000L, 0f, this)
         } catch (_: Exception) {
             stopSelf()
         }
@@ -105,6 +118,7 @@ class RideTrackingService : Service(), LocationListener {
         if (fixAgeNanos < 0L || fixAgeNanos > 10_000_000_000L || location.accuracy <= 0f || location.accuracy > 25f) {
             stableGpsFixes = 0
             gpsReady = false
+            accuracyMeters = 0f
             speedKmh = 0.0
             slowSince = 0L
             lastLocation = null
@@ -112,7 +126,9 @@ class RideTrackingService : Service(), LocationListener {
             return
         }
         accuracyMeters = location.accuracy
-        stableGpsFixes = if (location.accuracy <= 15f) (stableGpsFixes + 1).coerceAtMost(3) else 0
+        val stableAccuracyLimit = if (activeProvider == LocationManager.GPS_PROVIDER) 15f else 35f
+        val recordAccuracyLimit = if (activeProvider == LocationManager.GPS_PROVIDER) 15f else 30f
+        stableGpsFixes = if (location.accuracy <= stableAccuracyLimit) (stableGpsFixes + 1).coerceAtMost(3) else 0
         gpsReady = stableGpsFixes >= 3
         val previous = lastLocation
         val rawSpeedKmh = if (location.hasSpeed() && location.speed >= 0f) {
@@ -156,7 +172,7 @@ class RideTrackingService : Service(), LocationListener {
             }
         }
         lastLocation = location
-        if (gpsReady && !autoPaused && location.accuracy <= 15f) {
+        if (gpsReady && !autoPaused && location.accuracy <= recordAccuracyLimit) {
             val previousSaved = lastRecordedLocation
             val elapsedSinceSaved = if (lastRecordedElapsedNanos > 0L) {
                 (location.elapsedRealtimeNanos - lastRecordedElapsedNanos) / 1_000_000L
@@ -298,12 +314,16 @@ class RideTrackingService : Service(), LocationListener {
         }
     }
 
-    override fun onProviderEnabled(provider: String) = Unit
+    override fun onProviderEnabled(provider: String) {
+        if (provider == activeProvider && startedAt != 0L && !isPaused) requestGps()
+    }
     override fun onProviderDisabled(provider: String) {
+        if (provider != activeProvider) return
         speedKmh = 0.0
         gpsReady = false
         stableGpsFixes = 0
         accuracyMeters = 0f
+        lastLocation = null
         publish()
     }
     @Deprecated("Deprecated in Android")
