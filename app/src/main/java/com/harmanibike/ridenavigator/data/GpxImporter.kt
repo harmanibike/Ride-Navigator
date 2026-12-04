@@ -28,7 +28,7 @@ object GpxImporter {
             when (event) {
                 XmlPullParser.START_TAG -> {
                     currentTag = parser.name.lowercase()
-                    if (currentTag == "trkpt" || currentTag == "rtept" || currentTag == "wpt") {
+                    if (currentTag == "trkpt" || currentTag == "rtept") {
                         val lat = parser.getAttributeValue(null, "lat")?.toDoubleOrNull()
                         val lon = parser.getAttributeValue(null, "lon")?.toDoubleOrNull()
                         if (lat != null && lon != null && lat in -90.0..90.0 && lon in -180.0..180.0) {
@@ -50,10 +50,10 @@ object GpxImporter {
                 }
                 XmlPullParser.END_TAG -> {
                     val tag = parser.name.lowercase()
-                    if ((tag == "trkpt" || tag == "rtept" || tag == "wpt") && pendingPoint != null) {
+                    if ((tag == "trkpt" || tag == "rtept") && pendingPoint != null) {
+                        if (points.size >= 200000) throw IllegalArgumentException("File GPX terlalu besar (maksimal 200.000 titik).")
                         points.add(ImportedRoutePoint(pendingPoint!!.first, pendingPoint!!.second, elevation))
                         pendingPoint = null
-                        if (points.size > 200000) throw IllegalArgumentException("File GPX terlalu besar (maksimal 200.000 titik).")
                     }
                     currentTag = ""
                 }
