@@ -12,12 +12,14 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +38,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -77,6 +82,7 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
     var savedRouteDistance by remember { mutableStateOf(0.0) }
     var savedRouteAscent by remember { mutableStateOf(0.0) }
     var savedRoutePointCount by remember { mutableStateOf(0) }
+    var savedRouteElevations by remember { mutableStateOf(emptyList<Double>()) }
     var startRouteMarker by remember { mutableStateOf<Marker?>(null) }
     var endRouteMarker by remember { mutableStateOf<Marker?>(null) }
     var online by remember { mutableStateOf(false) }
@@ -108,6 +114,7 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
             savedRouteDistance = 0.0
             savedRouteAscent = 0.0
             savedRoutePointCount = 0
+            savedRouteElevations = emptyList()
         } else {
             val routeData = withContext(Dispatchers.IO) {
                 runCatching {
@@ -119,6 +126,7 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
                 val source = routeData?.points.orEmpty()
                 savedRouteDistance = routeData?.distanceMeters ?: 0.0
                 savedRoutePointCount = source.size
+                savedRouteElevations = source.mapNotNull { it.elevationMeters }
                 savedRouteAscent = source.zipWithNext().sumOf { (before, after) ->
                     val delta = (after.elevationMeters ?: 0.0) - (before.elevationMeters ?: 0.0)
                     if (before.elevationMeters != null && after.elevationMeters != null && delta in 0.8..15.0) delta else 0.0
@@ -335,6 +343,26 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
                         Text(formatRouteDistance(savedRouteDistance), style = MaterialTheme.typography.labelSmall)
                         Text("↑ ${savedRouteAscent.toInt()} m", style = MaterialTheme.typography.labelSmall)
                         Text("$savedRoutePointCount titik", style = MaterialTheme.typography.labelSmall)
+                    }
+                    if (savedRouteElevations.size >= 2) {
+                        val minElevation = savedRouteElevations.minOrNull() ?: 0.0
+                        val maxElevation = savedRouteElevations.maxOrNull() ?: 0.0
+                        Text("Profil elevasi • ${minElevation.toInt()}–${maxElevation.toInt()} m", style = MaterialTheme.typography.labelSmall)
+                        Canvas(Modifier.fillMaxWidth().height(58.dp)) {
+                            val values = savedRouteElevations
+                            val low = values.minOrNull() ?: 0.0
+                            val high = values.maxOrNull() ?: low
+                            val span = (high - low).coerceAtLeast(1.0)
+                            val profile = Path()
+                            values.forEachIndexed { index, value ->
+                                val x = if (values.size == 1) 0f else size.width * index / (values.size - 1)
+                                val y = size.height - ((value - low) / span * (size.height - 6.dp.toPx())).toFloat() - 3.dp.toPx()
+                                if (index == 0) profile.moveTo(x, y) else profile.lineTo(x, y)
+                            }
+                            drawPath(profile, Color(0xFFFF5A1F), style = Stroke(width = 3.dp.toPx()))
+                        }
+                    } else {
+                        Text("Profil elevasi tidak tersedia pada GPX ini", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     TextButton(onClick = { fitSavedRoute() }, enabled = savedRoutePoints.size >= 2) {
                         Text("Lihat seluruh rute")
