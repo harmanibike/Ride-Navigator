@@ -223,7 +223,15 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
                         distance = intent.getDoubleExtra(RideTrackingService.EXTRA_DISTANCE, 0.0)
                         elapsed = intent.getLongExtra(RideTrackingService.EXTRA_ELAPSED, 0L)
                         paused = intent.getBooleanExtra(RideTrackingService.EXTRA_PAUSED, false)
-                        recording = true
+                        recording = intent.getBooleanExtra(RideTrackingService.EXTRA_RECORDING, true)
+                        if (!recording) {
+                            paused = false
+                            gpsReady = false
+                            gpsAccuracy = 0.0
+                            speed = 0.0
+                            distance = 0.0
+                            elapsed = 0L
+                        }
                     }
                     android.location.LocationManager.PROVIDERS_CHANGED_ACTION -> {
                         val manager = context.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
