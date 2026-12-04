@@ -196,22 +196,44 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
     var elapsed by remember { mutableLongStateOf(0L) }
     var paused by remember { mutableStateOf(false) }
     var recording by remember { mutableStateOf(false) }
+    var locationPermissionGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var gpsProviderEnabled by remember {
+        mutableStateOf(
+            runCatching {
+                val manager = context.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+                manager.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)
+            }.getOrDefault(false)
+        )
+    }
 
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
-                if (intent?.action != RideTrackingService.ACTION_UPDATE) return
-                speed = intent.getDoubleExtra(RideTrackingService.EXTRA_SPEED, 0.0)
-                gpsAccuracy = intent.getFloatExtra(RideTrackingService.EXTRA_ACCURACY, 0f).toDouble()
-                gpsReady = intent.getBooleanExtra(RideTrackingService.EXTRA_GPS_READY, false)
-                distance = intent.getDoubleExtra(RideTrackingService.EXTRA_DISTANCE, 0.0)
-                elapsed = intent.getLongExtra(RideTrackingService.EXTRA_ELAPSED, 0L)
-                paused = intent.getBooleanExtra(RideTrackingService.EXTRA_PAUSED, false)
-                recording = true
+                when (intent?.action) {
+                    RideTrackingService.ACTION_UPDATE -> {
+                        speed = intent.getDoubleExtra(RideTrackingService.EXTRA_SPEED, 0.0)
+                        gpsAccuracy = intent.getFloatExtra(RideTrackingService.EXTRA_ACCURACY, 0f).toDouble()
+                        gpsReady = intent.getBooleanExtra(RideTrackingService.EXTRA_GPS_READY, false)
+                        distance = intent.getDoubleExtra(RideTrackingService.EXTRA_DISTANCE, 0.0)
+                        elapsed = intent.getLongExtra(RideTrackingService.EXTRA_ELAPSED, 0L)
+                        paused = intent.getBooleanExtra(RideTrackingService.EXTRA_PAUSED, false)
+                        recording = true
+                    }
+                    android.location.LocationManager.PROVIDERS_CHANGED_ACTION -> {
+                        val manager = context.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+                        gpsProviderEnabled = runCatching { manager.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) }.getOrDefault(false)
+                    }
+                }
             }
         }
         ContextCompat.registerReceiver(context, receiver, IntentFilter(RideTrackingService.ACTION_UPDATE), ContextCompat.RECEIVER_NOT_EXPORTED)
-        onDispose { context.unregisterReceiver(receiver) }
+        ContextCompat.registerReceiver(context, receiver, IntentFilter(android.location.LocationManager.PROVIDERS_CHANGED_ACTION), ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -219,7 +241,10 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
     ) { result ->
         val granted = result[android.Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             result[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        locationPermissionGranted = granted
         if (granted) {
+            val manager = context.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+            gpsProviderEnabled = runCatching { manager.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) }.getOrDefault(false)
             ContextCompat.startForegroundService(context, Intent(context, RideTrackingService::class.java).putExtra(RideTrackingService.EXTRA_BIKE_TYPE, settings.bikeType).setAction(RideTrackingService.ACTION_START))
             recording = true
         }
@@ -247,32 +272,71 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
                 Text("Siap untuk ride?", style = MaterialTheme.typography.headlineMedium)
                 Text(parseBikeType(settings.bikeType).displayName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                Text("● GPS", modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+            val gpsStatus = when {
+                !locationPermissionGranted -> "Izin GPS"
+                !gpsProviderEnabled -> "GPS mati"
+                recording && gpsReady -> "GPS stabil"
+                recording -> "Mencari GPS"
+                else -> "GPS siap"
+            }
+            val gpsStatusColor = when {
+                !locationPermissionGranted || !gpsProviderEnabled -> MaterialTheme.colorScheme.error
+                recording && !gpsReady -> Color(0xFFE09A24)
+                else -> Color(0xFF16865B)
+            }
+            Card(colors = CardDefaults.cardColors(containerColor = gpsStatusColor.copy(alpha = 0.13f))) {
+                Text("● $gpsStatus", modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp), style = MaterialTheme.typography.labelMedium, color = gpsStatusColor)
             }
         }
         Card(shape = MaterialTheme.shapes.extraLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("KECEPATAN SAAT INI", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 val gpsQuality = when {
-                    gpsAccuracy <= 0.0 -> "Menunggu sinyal GPS"
+                    gpsAccuracy <= 0.0 -> "Belum ada titik GPS"
                     gpsAccuracy <= 5.0 -> "Sangat baik"
                     gpsAccuracy <= 10.0 -> "Baik"
                     gpsAccuracy <= 20.0 -> "Cukup"
                     else -> "Lemah"
                 }
-                Text(if (gpsAccuracy > 0.0) "Akurasi GPS: ±${"%.1f".format(gpsAccuracy)} m • $gpsQuality" else gpsQuality, style = MaterialTheme.typography.bodySmall)
-                if (recording) {
-                    Text(
-                        if (gpsReady) "GPS stabil • titik jalur mulai direkam"
-                        else "Kalibrasi GPS: tunggu 3 titik stabil (akurasi ≤15 m)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (gpsReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                    )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Akurasi posisi", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f))
+                        Text(if (gpsAccuracy > 0.0) "±${"%.1f".format(gpsAccuracy)} m" else "—", style = MaterialTheme.typography.titleMedium)
+                    }
+                    Text(gpsQuality, style = MaterialTheme.typography.labelMedium, color = when {
+                        gpsAccuracy <= 0.0 || gpsAccuracy > 20.0 -> MaterialTheme.colorScheme.error
+                        gpsAccuracy <= 5.0 -> Color(0xFF16865B)
+                        else -> MaterialTheme.colorScheme.onPrimaryContainer
+                    })
                 }
                 Row(verticalAlignment = androidx.compose.ui.Alignment.Bottom) {
                     Text("%.1f".format(speed), style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.primary)
                     Text(" km/jam", modifier = Modifier.padding(bottom = 10.dp))
+                }
+                Canvas(Modifier.fillMaxWidth().height(10.dp)) {
+                    val fraction = (speed / 60.0).coerceIn(0.0, 1.0).toFloat()
+                    drawRoundRect(
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.14f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f)
+                    )
+                    if (fraction > 0f) drawRoundRect(
+                        color = Color(0xFFFF5A1F),
+                        size = androidx.compose.ui.geometry.Size(size.width * fraction, size.height),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f)
+                    )
+                }
+                Text("Skala indikator 0–60 km/jam", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f))
+                if (!locationPermissionGranted) {
+                    Text("Izin lokasi belum diberikan. Aktifkan agar kecepatan dan rekaman GPS tersedia.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                } else if (!gpsProviderEnabled) {
+                    Text("GPS perangkat sedang mati. Aktifkan lokasi/GPS dari panel pengaturan Android.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                } else if (recording) {
+                    Text(
+                        if (gpsReady) "GPS stabil • titik jalur mulai direkam"
+                        else "Kalibrasi GPS: tunggu 3 titik stabil (akurasi ≤15 m)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (gpsReady) Color(0xFF16865B) else Color(0xFFE09A24)
+                    )
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column {
