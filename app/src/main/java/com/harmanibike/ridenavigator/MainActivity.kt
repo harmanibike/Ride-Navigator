@@ -576,6 +576,11 @@ private fun RideHistoryScreen() {
     val app = context.applicationContext as RideNavigatorApp
     val scope = rememberCoroutineScope()
     val rides by app.database.rideDao().observeAll().collectAsState(initial = emptyList())
+    var selectedBikeFilter by remember { mutableStateOf("Semua") }
+    val filteredRides = if (selectedBikeFilter == "Semua") rides else rides.filter { it.bikeType.equals(selectedBikeFilter, ignoreCase = true) }
+    val totalDistanceKm = rides.sumOf { it.distanceMeters } / 1000.0
+    val totalElevationM = rides.sumOf { it.elevationGainMeters }
+    val totalDurationSec = rides.sumOf { it.durationSeconds }
     var exportRideId by remember { mutableLongStateOf(0L) }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { uri ->
         if (uri != null && exportRideId > 0L) {
@@ -596,9 +601,34 @@ private fun RideHistoryScreen() {
         item {
             Text("Riwayat perjalanan", style = MaterialTheme.typography.headlineMedium)
             Text("${rides.size} perjalanan tersimpan di perangkat")
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Ringkasan semua aktivitas", style = MaterialTheme.typography.titleMedium)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        HistoryStat("Jarak total", "${"%.1f".format(totalDistanceKm)} km")
+                        HistoryStat("Elevasi", "${"%.0f".format(totalElevationM)} m")
+                        HistoryStat("Waktu", "${totalDurationSec / 3600} jam")
+                    }
+                }
+            }
+            Text("Filter jenis sepeda", style = MaterialTheme.typography.titleSmall)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Semua", "MTB", "Road Bike", "Gravel", "City Bike", "Touring", "Folding Bike").forEach { bike ->
+                    FilterChip(
+                        selected = selectedBikeFilter == bike,
+                        onClick = { selectedBikeFilter = bike },
+                        label = { Text(bike, fontSize = 11.sp) }
+                    )
+                }
+            }
+            Text("${filteredRides.size} aktivitas ditampilkan", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (rides.isEmpty()) item { Text("Belum ada perjalanan. Mulai bersepeda dari halaman Beranda, lalu tekan Selesai untuk menyimpan.") }
-        items(rides) { ride ->
+        else if (filteredRides.isEmpty()) item { Text("Belum ada perjalanan dengan jenis sepeda ini.") }
+        items(filteredRides) { ride ->
             var expanded by remember(ride.id) { mutableStateOf(false) }
             var confirmDelete by remember(ride.id) { mutableStateOf(false) }
             var routePoints by remember(ride.id) { mutableStateOf(emptyList<RidePointEntity>()) }
@@ -670,6 +700,14 @@ private fun RideHistoryScreen() {
         }
     }
 }
+@Composable
+private fun HistoryStat(label: String, value: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
 @Composable
 private fun RideRoutePreview(points: List<RidePointEntity>) {
     val routeColor = MaterialTheme.colorScheme.primary
