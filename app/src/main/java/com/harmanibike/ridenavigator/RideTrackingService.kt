@@ -140,7 +140,8 @@ class RideTrackingService : Service(), LocationListener {
         } else {
             Long.MAX_VALUE
         }
-        if (fixAgeNanos < 0L || fixAgeNanos > 10_000_000_000L || location.accuracy <= 0f || location.accuracy > 25f) {
+        val maximumAcceptedAccuracy = if (activeProvider == LocationManager.GPS_PROVIDER) 25f else 35f
+        if (fixAgeNanos < 0L || fixAgeNanos > 10_000_000_000L || location.accuracy <= 0f || location.accuracy > maximumAcceptedAccuracy) {
             stableGpsFixes = 0
             gpsReady = false
             accuracyMeters = 0f
