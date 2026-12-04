@@ -207,7 +207,7 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
         mutableStateOf(
             runCatching {
                 val manager = context.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
-                manager.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)
+                (manager.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) || manager.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER))
             }.getOrDefault(false)
         )
     }
@@ -235,7 +235,7 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
                     }
                     android.location.LocationManager.PROVIDERS_CHANGED_ACTION -> {
                         val manager = context.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
-                        gpsProviderEnabled = runCatching { manager.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) }.getOrDefault(false)
+                        gpsProviderEnabled = runCatching { manager.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) || manager.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)
                     }
                 }
             }
@@ -344,7 +344,7 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
                 } else if (recording) {
                     Text(
                         if (gpsReady) "GPS stabil • titik jalur mulai direkam"
-                        else "Kalibrasi GPS: tunggu 3 titik stabil (akurasi ≤15 m)",
+                        else "Kalibrasi lokasi: tunggu 3 titik stabil (akurasi ≤25 m)",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (gpsReady) Color(0xFF16865B) else Color(0xFFE09A24)
                     )
