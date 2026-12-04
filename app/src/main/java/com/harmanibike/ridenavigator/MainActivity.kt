@@ -313,14 +313,16 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
                     Text("%.1f".format(speed), style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.primary)
                     Text(" km/jam", modifier = Modifier.padding(bottom = 10.dp))
                 }
+                val speedTrackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.14f)
+                val speedFillColor = Color(0xFFFF5A1F)
                 Canvas(Modifier.fillMaxWidth().height(10.dp)) {
                     val fraction = (speed / 60.0).coerceIn(0.0, 1.0).toFloat()
                     drawRoundRect(
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.14f),
+                        color = speedTrackColor,
                         cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f)
                     )
                     if (fraction > 0f) drawRoundRect(
-                        color = Color(0xFFFF5A1F),
+                        color = speedFillColor,
                         size = androidx.compose.ui.geometry.Size(size.width * fraction, size.height),
                         cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f)
                     )
