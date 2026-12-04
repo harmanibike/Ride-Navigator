@@ -21,6 +21,7 @@ import com.harmanibike.ridenavigator.data.ImportedRoute
 import java.io.File
 import com.harmanibike.ridenavigator.data.RideBackupManager
 import com.harmanibike.ridenavigator.data.RidePointEntity
+import com.harmanibike.ridenavigator.data.ActiveRideSessionEntity
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
@@ -190,6 +191,11 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as RideNavigatorApp
     val rides by app.database.rideDao().observeAll().collectAsState(initial = emptyList())
+    val homeScope = rememberCoroutineScope()
+    var recoverySession by remember { mutableStateOf<ActiveRideSessionEntity?>(null) }
+    LaunchedEffect(Unit) {
+        recoverySession = withContext(Dispatchers.IO) { app.database.rideDao().getActiveSession() }
+    }
     var speed by remember { mutableDoubleStateOf(0.0) }
     var gpsAccuracy by remember { mutableDoubleStateOf(0.0) }
     var gpsReady by remember { mutableStateOf(false) }
@@ -390,6 +396,42 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
         Button(onClick = onOpenMap, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) { Text("Jelajahi peta  →") }
         Text("Perekaman GPS berjalan dengan notifikasi saat layar mati. Pastikan izin lokasi diberikan dan GPS perangkat aktif.")
         Text("Riwayat disimpan lokal. Rekaman GPS dapat diekspor ke GPX dari menu Riwayat.", style = MaterialTheme.typography.bodySmall)
+    }
+    recoverySession?.let { saved ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Pulihkan perjalanan sebelumnya?") },
+            text = {
+                Text(
+                    "Ditemukan rekaman yang belum selesai. Jarak tersimpan %.2f km, durasi aktif %02d:%02d. Kamu dapat melanjutkan dari titik GPS terakhir yang tersimpan.".format(
+                        saved.distanceMeters / 1000.0,
+                        saved.elapsedMillis / 3_600_000,
+                        (saved.elapsedMillis / 60_000) % 60
+                    )
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    ContextCompat.startForegroundService(
+                        context,
+                        Intent(context, RideTrackingService::class.java).setAction(RideTrackingService.ACTION_RECOVER)
+                    )
+                    recording = true
+                    distance = saved.distanceMeters
+                    elapsed = saved.elapsedMillis
+                    paused = saved.isPaused
+                    recoverySession = null
+                }) { Text("Pulihkan perjalanan") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    homeScope.launch {
+                        withContext(Dispatchers.IO) { app.database.rideDao().clearActiveSession() }
+                        recoverySession = null
+                    }
+                }) { Text("Hapus rekaman") }
+            }
+        )
     }
 }
 
