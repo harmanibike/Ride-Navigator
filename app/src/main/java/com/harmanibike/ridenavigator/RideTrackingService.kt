@@ -30,6 +30,7 @@ class RideTrackingService : Service(), LocationListener {
         const val EXTRA_ACCURACY = "gps_accuracy_m"
         const val EXTRA_GPS_READY = "gps_ready"
         const val EXTRA_BIKE_TYPE = "bike_type"
+        const val EXTRA_RECORDING = "recording"
         private const val CHANNEL_ID = "ride_tracking"
         private const val NOTIFICATION_ID = 41
     }
@@ -48,6 +49,7 @@ class RideTrackingService : Service(), LocationListener {
     private var pausedAt = 0L
     private var pausedTotal = 0L
     private var isPaused = false
+    private var stopRequested = false
     private var autoPaused = false
     private var slowSince = 0L
     private var autoPausedAt = 0L
@@ -76,7 +78,30 @@ class RideTrackingService : Service(), LocationListener {
     }
 
     private fun startRide() {
-        if (startedAt == 0L) { startedAt = SystemClock.elapsedRealtime(); rideStartedAt = System.currentTimeMillis() }
+        if (startedAt == 0L) {
+            stopRequested = false
+            distanceMeters = 0.0
+            speedKmh = 0.0
+            accuracyMeters = 0f
+            stableGpsFixes = 0
+            gpsReady = false
+            maxSpeedKmh = 0.0
+            elevationGainMeters = 0.0
+            pausedAt = 0L
+            pausedTotal = 0L
+            autoPaused = false
+            autoPausedAt = 0L
+            autoPausedTotal = 0L
+            isPaused = false
+            slowSince = 0L
+            lastLocation = null
+            lastRecordedLocation = null
+            lastRecordedElapsedNanos = 0L
+            lastRecordedBearing = null
+            recordedPoints.clear()
+            startedAt = SystemClock.elapsedRealtime()
+            rideStartedAt = System.currentTimeMillis()
+        }
         startForeground(NOTIFICATION_ID, notification("Mencatat perjalanan"))
         requestGps()
         publish()
@@ -245,6 +270,8 @@ class RideTrackingService : Service(), LocationListener {
     }
 
     private fun stopRide() {
+        if (startedAt == 0L || stopRequested) return
+        stopRequested = true
         locationManager.removeUpdates(this)
         publish()
         val now = SystemClock.elapsedRealtime()
@@ -295,6 +322,7 @@ class RideTrackingService : Service(), LocationListener {
             putExtra(EXTRA_PAUSED, isPaused || autoPaused)
             putExtra(EXTRA_ACCURACY, accuracyMeters)
             putExtra(EXTRA_GPS_READY, gpsReady)
+            putExtra(EXTRA_RECORDING, startedAt != 0L && !stopRequested)
         })
     }
 
