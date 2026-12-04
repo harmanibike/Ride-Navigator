@@ -93,6 +93,10 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
         )
     }
     var mapError by remember { mutableStateOf(false) }
+    var currentLocation by remember { mutableStateOf<Location?>(null) }
+    val routeDeviationMeters = remember(currentLocation, savedRoutePoints) {
+        currentLocation?.let { location -> distanceToRouteMeters(location, savedRoutePoints) }
+    }
 
     LaunchedEffect(context) {
         val files = withContext(Dispatchers.IO) {
@@ -200,6 +204,7 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
         if (locationGranted) {
             val location = getLastKnownLocation(context)
             if (location != null) {
+                currentLocation = location
                 val point = LatLng(location.latitude, location.longitude)
                 currentMarker?.let { map?.removeAnnotation(it) }
                 currentMarker = map?.addMarker(MarkerOptions().position(point).title("Posisi sepeda"))
@@ -252,6 +257,7 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
             val listener = object : LocationListener {
                 override fun onLocationChanged(location: Location) {
                     if (location.accuracy <= 0f || location.accuracy > 50f) return
+                    currentLocation = location
                     val point = LatLng(location.latitude, location.longitude)
                     currentMarker?.let { map?.removeAnnotation(it) }
                     currentMarker = map?.addMarker(MarkerOptions().position(point).title("Posisi sepeda"))
@@ -313,6 +319,24 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (savedRoutePoints.size >= 2) {
+                    val deviationText = when {
+                        routeDeviationMeters == null -> "Menunggu GPS untuk memeriksa jalur"
+                        routeDeviationMeters <= 30.0 -> "✓ Di jalur • ${routeDeviationMeters.toInt()} m dari garis rute"
+                        routeDeviationMeters <= 60.0 -> "Mendekati batas jalur • ${routeDeviationMeters.toInt()} m"
+                        else -> "⚠ Keluar jalur • ${routeDeviationMeters.toInt()} m dari rute"
+                    }
+                    Text(
+                        deviationText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = when {
+                            routeDeviationMeters == null -> MaterialTheme.colorScheme.onSurfaceVariant
+                            routeDeviationMeters <= 30.0 -> Color(0xFF16865B)
+                            routeDeviationMeters <= 60.0 -> Color(0xFFE09A24)
+                            else -> MaterialTheme.colorScheme.error
+                        }
+                    )
+                }
             }
         }
 
@@ -378,6 +402,7 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
                 } else {
                     val location = getLastKnownLocation(context)
                     if (location != null) {
+                        currentLocation = location
                         val point = LatLng(location.latitude, location.longitude)
                         currentMarker?.let { map?.removeAnnotation(it) }
                         currentMarker = map?.addMarker(MarkerOptions().position(point).title("Posisi sepeda"))
@@ -427,6 +452,35 @@ fun MapScreen(mapMode: String, onStartRide: () -> Unit, onOpenRoutes: () -> Unit
             }
         }
     }
+}
+
+
+private fun distanceToRouteMeters(location: Location, points: List<LatLng>): Double? {
+    if (points.size < 2) return null
+    val latitudeScale = 110540.0
+    val longitudeScale = 111320.0 * kotlin.math.cos(Math.toRadians(location.latitude))
+    val px = location.longitude * longitudeScale
+    val py = location.latitude * latitudeScale
+    var nearest = Double.POSITIVE_INFINITY
+
+    for (index in 0 until points.lastIndex) {
+        val a = points[index]
+        val b = points[index + 1]
+        val ax = a.longitude * longitudeScale
+        val ay = a.latitude * latitudeScale
+        val bx = b.longitude * longitudeScale
+        val by = b.latitude * latitudeScale
+        val dx = bx - ax
+        val dy = by - ay
+        val lengthSquared = dx * dx + dy * dy
+        val t = if (lengthSquared == 0.0) 0.0 else
+            (((px - ax) * dx + (py - ay) * dy) / lengthSquared).coerceIn(0.0, 1.0)
+        val closestX = ax + t * dx
+        val closestY = ay + t * dy
+        val distance = kotlin.math.hypot(px - closestX, py - closestY)
+        if (distance < nearest) nearest = distance
+    }
+    return nearest.takeIf { it.isFinite() }
 }
 
 private fun getLastKnownLocation(context: Context): Location? {
