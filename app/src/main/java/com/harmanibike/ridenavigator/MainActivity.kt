@@ -526,35 +526,72 @@ private fun ImportedRoutesScreen() {
     var routes by remember { mutableStateOf(emptyList<Pair<File, ImportedRoute>>()) }
     var message by remember { mutableStateOf("Impor file GPX untuk menyimpan dan melihat jalur bersepeda.") }
     var selectedRoute by remember { mutableStateOf<Pair<File, ImportedRoute>?>(null) }
+    var pendingDelete by remember { mutableStateOf<File?>(null) }
 
-    fun reloadRoutes() {
-        routes = routeDirectory.listFiles { file -> file.isFile && file.extension.equals("gpx", true) }
-            ?.sortedByDescending { it.lastModified() }
-            ?.mapNotNull { file ->
-                runCatching { file to file.inputStream().use { GpxImporter.parse(it) } }.getOrNull()
-            } ?: emptyList()
+    suspend fun reloadRoutes() {
+        val loaded = withContext(Dispatchers.IO) {
+            routeDirectory.listFiles { file -> file.isFile && file.extension.equals("gpx", true) }
+                ?.sortedByDescending { it.lastModified() }
+                ?.mapNotNull { file ->
+                    runCatching { file to file.inputStream().use { GpxImporter.parse(it) } }.getOrNull()
+                } ?: emptyList()
+        }
+        routes = loaded
+        if (selectedRoute != null) {
+            selectedRoute = loaded.firstOrNull { it.first == selectedRoute?.first }
+        }
     }
 
     LaunchedEffect(routeDirectory) { reloadRoutes() }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/gpx+xml")
+    ) { uri ->
+        val source = selectedRoute?.first
+        if (uri != null && source != null) scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { output ->
+                        source.inputStream().use { input -> input.copyTo(output) }
+                    } ?: throw IllegalArgumentException("Lokasi penyimpanan tidak dapat dibuka.")
+                }
+            }.onSuccess { message = "Rute berhasil diekspor sebagai GPX." }
+                .onFailure { message = "Ekspor gagal: ${it.message}" }
+        }
+    }
+
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
                     val destination = File(routeDirectory, "route_${System.currentTimeMillis()}.gpx")
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        destination.outputStream().use { output -> input.copyTo(output) }
-                    } ?: throw IllegalArgumentException("File tidak dapat dibuka.")
                     try {
-                        destination.inputStream().use { GpxImporter.parse(it) }
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            destination.outputStream().use { output ->
+                                val buffer = ByteArray(16 * 1024)
+                                var total = 0L
+                                while (true) {
+                                    val read = input.read(buffer)
+                                    if (read < 0) break
+                                    total += read
+                                    if (total > 20L * 1024L * 1024L) {
+                                        throw IllegalArgumentException("Ukuran GPX melebihi batas 20 MB.")
+                                    }
+                                    output.write(buffer, 0, read)
+                                }
+                            }
+                        } ?: throw IllegalArgumentException("File tidak dapat dibuka.")
+                        val parsed = destination.inputStream().use { GpxImporter.parse(it) }
+                        destination to parsed
                     } catch (error: Exception) {
                         destination.delete()
                         throw error
                     }
-                    destination
                 }
-            }.onSuccess { file ->
+            }.onSuccess { imported ->
                 reloadRoutes()
-                message = "Rute berhasil diimpor: ${file.name}"
+                selectedRoute = imported
+                message = "Rute berhasil diimpor: ${imported.second.name}"
             }.onFailure { error ->
                 message = "Impor gagal: ${error.message}"
             }
@@ -567,7 +604,7 @@ private fun ImportedRoutesScreen() {
     ) {
         item {
             Text("Rute tersimpan", style = MaterialTheme.typography.headlineMedium)
-            Text("Impor GPX dari perangkat. File disimpan secara lokal di aplikasi.")
+            Text("${routes.size} rute GPX tersimpan di perangkat")
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
@@ -577,7 +614,7 @@ private fun ImportedRoutesScreen() {
                     Text("• Bikemap — cari rute sepeda dan gunakan ekspor GPX jika tersedia.")
                     Text("• Komoot — rencanakan tur sepeda lalu ekspor sebagai GPX jika tersedia.")
                     Text("• Ride with GPS — buat atau pilih rute, lalu unduh file GPX.")
-                    Text("Simpan file .gpx ke folder Download, kemudian pilih Impor file GPX di bawah. Ketersediaan ekspor mengikuti fitur dan jenis akun masing-masing layanan.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Simpan file .gpx ke folder Download, kemudian impor. Ukuran file dibatasi 20 MB agar tetap ringan.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Button(onClick = { importLauncher.launch(arrayOf("application/gpx+xml", "application/xml", "text/xml", "*/*")) }, modifier = Modifier.fillMaxWidth()) {
@@ -595,10 +632,10 @@ private fun ImportedRoutesScreen() {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { selectedRoute = item }) { Text("Lihat jalur") }
                         TextButton(onClick = {
-                            file.delete()
-                            reloadRoutes()
-                            if (selectedRoute?.first == file) selectedRoute = null
-                        }) { Text("Hapus") }
+                            selectedRoute = item
+                            exportLauncher.launch("${route.name.replace(Regex("[^A-Za-z0-9_-]"), "_").take(40).ifBlank { "rute" }}.gpx")
+                        }) { Text("Ekspor") }
+                        TextButton(onClick = { pendingDelete = file }) { Text("Hapus") }
                     }
                     if (selectedRoute?.first == file) {
                         ImportedRoutePreview(route)
@@ -608,6 +645,29 @@ private fun ImportedRoutesScreen() {
                 }
             }
         }
+    }
+
+    val deleteFile = pendingDelete
+    if (deleteFile != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Hapus rute GPX?") },
+            text = { Text("File ${deleteFile.name} akan dihapus dari penyimpanan aplikasi. Tindakan ini tidak dapat dibatalkan.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDelete = null
+                    scope.launch {
+                        withContext(Dispatchers.IO) { deleteFile.delete() }
+                        if (selectedRoute?.first == deleteFile) selectedRoute = null
+                        reloadRoutes()
+                        message = "Rute dihapus."
+                    }
+                }) { Text("Hapus") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("Batal") }
+            }
+        )
     }
 }
 
