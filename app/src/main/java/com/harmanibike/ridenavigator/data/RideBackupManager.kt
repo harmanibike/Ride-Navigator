@@ -90,7 +90,8 @@ object RideBackupManager {
                     skipped++
                     continue
                 }
-                val oldPath = if (item.isNull("gpxFilePath")) null else item.optString("gpxFilePath")
+                // GPX files are not embedded in this backup format; never restore an
+                // absolute path that points to another installation's private storage.
                 val newRideId = database.rideDao().insert(
                     RideEntity(
                         title = title,
@@ -99,7 +100,7 @@ object RideBackupManager {
                         durationSeconds = item.optLong("durationSeconds", 0L),
                         elevationGainMeters = item.optDouble("elevationGainMeters", 0.0),
                         startedAt = startedAt,
-                        gpxFilePath = oldPath,
+                        gpxFilePath = null,
                         maxSpeedKmh = item.optDouble("maxSpeedKmh", 0.0)
                     )
                 )
@@ -107,13 +108,20 @@ object RideBackupManager {
                 val points = ArrayList<RidePointEntity>(pointsJson.length())
                 for (p in 0 until pointsJson.length()) {
                     val point = pointsJson.getJSONObject(p)
+                    val latitude = point.getDouble("latitude")
+                    val longitude = point.getDouble("longitude")
+                    require(latitude.isFinite() && latitude in -90.0..90.0) { "Latitude backup tidak valid." }
+                    require(longitude.isFinite() && longitude in -180.0..180.0) { "Longitude backup tidak valid." }
+                    val altitude = point.optDouble("altitudeMeters", 0.0)
+                    val accuracy = point.optDouble("accuracyMeters", 0.0)
+                    require(altitude.isFinite() && accuracy.isFinite() && accuracy >= 0.0) { "Data GPS backup tidak valid." }
                     points.add(
                         RidePointEntity(
                             rideId = newRideId,
-                            latitude = point.getDouble("latitude"),
-                            longitude = point.getDouble("longitude"),
-                            altitudeMeters = point.optDouble("altitudeMeters", 0.0),
-                            accuracyMeters = point.optDouble("accuracyMeters", 0.0).toFloat(),
+                            latitude = latitude,
+                            longitude = longitude,
+                            altitudeMeters = altitude,
+                            accuracyMeters = accuracy.toFloat(),
                             recordedAt = point.getLong("recordedAt")
                         )
                     )
