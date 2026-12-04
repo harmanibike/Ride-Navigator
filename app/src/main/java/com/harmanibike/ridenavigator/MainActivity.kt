@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.harmanibike.ridenavigator.data.RideSettings
 import com.harmanibike.ridenavigator.data.SettingsRepository
 import com.harmanibike.ridenavigator.domain.BikeType
@@ -97,8 +98,15 @@ private fun RideNavigatorScreen() {
                     NavigationBarItem(
                         selected = selectedTab == index,
                         onClick = { selectedTab = index },
-                        icon = { Text(tabSymbols[index], style = MaterialTheme.typography.titleLarge) },
-                        label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                        icon = {
+                            Text(
+                                tabSymbols[index],
+                                fontSize = 32.sp,
+                                lineHeight = 36.sp,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                            )
+                        },
+                        label = { Text(label, style = MaterialTheme.typography.labelMedium) }
                     )
                 }
             }
