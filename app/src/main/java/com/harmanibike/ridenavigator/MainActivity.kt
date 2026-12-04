@@ -45,6 +45,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -578,7 +579,18 @@ private fun RideHistoryScreen() {
     val scope = rememberCoroutineScope()
     val rides by app.database.rideDao().observeAll().collectAsState(initial = emptyList())
     var selectedBikeFilter by remember { mutableStateOf("Semua") }
-    val filteredRides = if (selectedBikeFilter == "Semua") rides else rides.filter { it.bikeType.equals(selectedBikeFilter, ignoreCase = true) }
+    var searchQuery by remember { mutableStateOf("") }
+    var sortMode by remember { mutableStateOf("Terbaru") }
+    val filteredRides = rides
+        .filter { selectedBikeFilter == "Semua" || it.bikeType.equals(selectedBikeFilter, ignoreCase = true) }
+        .filter { searchQuery.isBlank() || it.title.contains(searchQuery, ignoreCase = true) || it.bikeType.contains(searchQuery, ignoreCase = true) }
+        .let { list ->
+            when (sortMode) {
+                "Jarak" -> list.sortedByDescending { it.distanceMeters }
+                "Durasi" -> list.sortedByDescending { it.durationSeconds }
+                else -> list.sortedByDescending { it.startedAt }
+            }
+        }
     val totalDistanceKm = rides.sumOf { it.distanceMeters } / 1000.0
     val totalElevationM = rides.sumOf { it.elevationGainMeters }
     val totalDurationSec = rides.sumOf { it.durationSeconds }
@@ -615,6 +627,20 @@ private fun RideHistoryScreen() {
                     }
                 }
             }
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Cari perjalanan") },
+                placeholder = { Text("Nama aktivitas atau jenis sepeda") }
+            )
+            Text("Urutkan berdasarkan", style = MaterialTheme.typography.titleSmall)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Terbaru", "Jarak", "Durasi").forEach { mode ->
+                    FilterChip(selected = sortMode == mode, onClick = { sortMode = mode }, label = { Text(mode) })
+                }
+            }
             Text("Filter jenis sepeda", style = MaterialTheme.typography.titleSmall)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("Semua", "MTB", "Road Bike", "Gravel", "City Bike", "Touring", "Folding Bike").forEach { bike ->
@@ -628,7 +654,7 @@ private fun RideHistoryScreen() {
             Text("${filteredRides.size} aktivitas ditampilkan", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (rides.isEmpty()) item { Text("Belum ada perjalanan. Mulai bersepeda dari halaman Beranda, lalu tekan Selesai untuk menyimpan.") }
-        else if (filteredRides.isEmpty()) item { Text("Belum ada perjalanan dengan jenis sepeda ini.") }
+        else if (filteredRides.isEmpty()) item { Text(if (searchQuery.isNotBlank()) "Tidak ada perjalanan yang cocok dengan pencarian." else "Belum ada perjalanan dengan jenis sepeda ini.") }
         items(filteredRides) { ride ->
             var expanded by remember(ride.id) { mutableStateOf(false) }
             var confirmDelete by remember(ride.id) { mutableStateOf(false) }
