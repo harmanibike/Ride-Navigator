@@ -92,7 +92,6 @@ private fun RideNavigatorScreen() {
     Scaffold(
         bottomBar = {
             NavigationBar(
-                modifier = Modifier.height(88.dp),
                 containerColor = MaterialTheme.colorScheme.surface,
                 contentColor = MaterialTheme.colorScheme.onSurface
             ) {
@@ -101,7 +100,7 @@ private fun RideNavigatorScreen() {
                         selected = selectedTab == index,
                         onClick = { selectedTab = index },
                         icon = { NavigationTabIcon(index = index, selected = selectedTab == index) },
-                        label = { Text(label, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = if (selectedTab == index) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium) }
+                        label = { Text(label, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = if (selectedTab == index) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium, maxLines = 1) }
                     )
                 }
             }
@@ -131,7 +130,7 @@ private fun RideNavigatorScreen() {
 @Composable
 private fun NavigationTabIcon(index: Int, selected: Boolean) {
     val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-    Canvas(Modifier.padding(top = 1.dp).size(32.dp)) {
+    Canvas(Modifier.size(28.dp)) {
         val unit = size.minDimension
         val left = (size.width - unit) / 2f
         val top = (size.height - unit) / 2f
