@@ -14,7 +14,16 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.launch
 import com.harmanibike.ridenavigator.data.RidePointEntity
+import com.harmanibike.ridenavigator.data.ActiveRidePointEntity
+import com.harmanibike.ridenavigator.data.ActiveRideSessionEntity
 import androidx.room.withTransaction
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 class RideTrackingService : Service(), LocationListener {
     companion object {
@@ -57,6 +66,9 @@ class RideTrackingService : Service(), LocationListener {
     private var bikeType = "MTB"
     private var rideStartedAt = System.currentTimeMillis()
     private val recordedPoints = mutableListOf<RidePointEntity>()
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val persistenceMutex = Mutex()
+    private var lastPersistElapsed = 0L
     private var lastRecordedLocation: Location? = null
     private var lastRecordedElapsedNanos = 0L
     private var lastRecordedBearing: Float? = null
@@ -99,8 +111,28 @@ class RideTrackingService : Service(), LocationListener {
             lastRecordedElapsedNanos = 0L
             lastRecordedBearing = null
             recordedPoints.clear()
+            lastPersistElapsed = 0L
             startedAt = SystemClock.elapsedRealtime()
             rideStartedAt = System.currentTimeMillis()
+            serviceScope.launch {
+                persistenceMutex.withLock {
+                    val db = (application as RideNavigatorApp).database
+                    db.withTransaction {
+                        db.rideDao().clearActiveSession()
+                        db.rideDao().saveActiveSession(
+                            ActiveRideSessionEntity(
+                                bikeType = bikeType,
+                                startedAt = rideStartedAt,
+                                elapsedMillis = 0L,
+                                distanceMeters = 0.0,
+                                elevationGainMeters = 0.0,
+                                maxSpeedKmh = 0.0,
+                                isPaused = false
+                            )
+                        )
+                    }
+                }
+            }
         }
         startForeground(NOTIFICATION_ID, notification("Mencatat perjalanan"))
         requestGps()
@@ -222,21 +254,23 @@ class RideTrackingService : Service(), LocationListener {
                 (turning && elapsedSinceSaved >= 2_000L && distanceSinceSaved >= 4.0) ||
                 (!turning && elapsedSinceSaved >= 5_000L && distanceSinceSaved >= 12.0)
             if (shouldRecord) {
-                recordedPoints.add(
-                    RidePointEntity(
-                        rideId = 0L,
-                        latitude = location.latitude,
-                        longitude = location.longitude,
-                        altitudeMeters = if (location.hasAltitude()) location.altitude else 0.0,
-                        accuracyMeters = location.accuracy,
-                        recordedAt = location.time
-                    )
+                val savedPoint = RidePointEntity(
+                    rideId = 0L,
+                    latitude = location.latitude,
+                    longitude = location.longitude,
+                    altitudeMeters = if (location.hasAltitude()) location.altitude else 0.0,
+                    accuracyMeters = location.accuracy,
+                    recordedAt = location.time
                 )
+                recordedPoints.add(savedPoint)
+                persistActiveState(location)
                 lastRecordedLocation = Location(location)
                 lastRecordedElapsedNanos = location.elapsedRealtimeNanos
                 if (currentBearing != null) lastRecordedBearing = currentBearing
             }
         }
+        val checkpointNow = SystemClock.elapsedRealtime()
+        if (checkpointNow - lastPersistElapsed >= 10_000L) persistActiveState()
         publish()
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(NOTIFICATION_ID, notification("Kecepatan %.1f km/jam • Jarak %.2f km".format(speedKmh, distanceMeters / 1000.0)))
@@ -249,6 +283,7 @@ class RideTrackingService : Service(), LocationListener {
         pausedAt = SystemClock.elapsedRealtime()
         locationManager.removeUpdates(this)
         speedKmh = 0.0
+        persistActiveState()
         publish()
     }
 
@@ -267,7 +302,44 @@ class RideTrackingService : Service(), LocationListener {
         slowSince = 0L
         lastLocation = null
         requestGps()
+        persistActiveState()
         publish()
+    }
+
+    private fun persistActiveState(point: Location? = null) {
+        if (startedAt == 0L || stopRequested) return
+        val now = SystemClock.elapsedRealtime()
+        val elapsed = (now - startedAt - pausedTotal - autoPausedTotal -
+            (if (isPaused) now - pausedAt else 0L) -
+            (if (autoPaused) now - autoPausedAt else 0L)).coerceAtLeast(0L)
+        val session = ActiveRideSessionEntity(
+            bikeType = bikeType,
+            startedAt = rideStartedAt,
+            elapsedMillis = elapsed,
+            distanceMeters = distanceMeters,
+            elevationGainMeters = elevationGainMeters,
+            maxSpeedKmh = maxSpeedKmh,
+            isPaused = isPaused || autoPaused
+        )
+        val stagedPoint = point?.let {
+            ActiveRidePointEntity(
+                latitude = it.latitude,
+                longitude = it.longitude,
+                altitudeMeters = if (it.hasAltitude()) it.altitude else 0.0,
+                accuracyMeters = it.accuracy,
+                recordedAt = it.time
+            )
+        }
+        lastPersistElapsed = now
+        serviceScope.launch {
+            persistenceMutex.withLock {
+                val db = (application as RideNavigatorApp).database
+                db.withTransaction {
+                    if (stagedPoint != null) db.rideDao().insertActivePoint(stagedPoint)
+                    db.rideDao().saveActiveSession(session)
+                }
+            }
+        }
     }
 
     private fun stopRide() {
@@ -283,28 +355,47 @@ class RideTrackingService : Service(), LocationListener {
         val finalElevationGain = elevationGainMeters
         val finalStartedAt = rideStartedAt
         val finalPoints = recordedPoints.toList()
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+        serviceScope.launch {
             try {
-                if (duration > 0L && finalDistance >= 10.0) {
+                persistenceMutex.withLock {
                     val app = application as RideNavigatorApp
-                    app.database.withTransaction {
-                        val rideId = app.database.rideDao().insert(
-                            com.harmanibike.ridenavigator.data.RideEntity(
-                                title = "Bersepeda",
-                                bikeType = finalBikeType,
-                                distanceMeters = finalDistance,
-                                durationSeconds = duration,
-                                elevationGainMeters = finalElevationGain,
-                                startedAt = finalStartedAt,
-                                maxSpeedKmh = finalMaxSpeed
+                    val dao = app.database.rideDao()
+                    val stagedPoints = dao.getActivePoints()
+                    val finalPoints = if (stagedPoints.isNotEmpty()) {
+                        stagedPoints.map {
+                            RidePointEntity(
+                                rideId = 0L,
+                                latitude = it.latitude,
+                                longitude = it.longitude,
+                                altitudeMeters = it.altitudeMeters,
+                                accuracyMeters = it.accuracyMeters,
+                                recordedAt = it.recordedAt
                             )
-                        )
-                        val points = finalPoints.map { it.copy(id = 0L, rideId = rideId) }
-                        if (points.isNotEmpty()) app.database.rideDao().insertPoints(points)
+                        }
+                    } else {
+                        recordedPoints.toList()
+                    }
+                    app.database.withTransaction {
+                        if (duration > 0L && finalDistance >= 10.0) {
+                            val rideId = dao.insert(
+                                com.harmanibike.ridenavigator.data.RideEntity(
+                                    title = "Bersepeda",
+                                    bikeType = finalBikeType,
+                                    distanceMeters = finalDistance,
+                                    durationSeconds = duration,
+                                    elevationGainMeters = finalElevationGain,
+                                    startedAt = finalStartedAt,
+                                    maxSpeedKmh = finalMaxSpeed
+                                )
+                            )
+                            val points = finalPoints.map { it.copy(id = 0L, rideId = rideId) }
+                            if (points.isNotEmpty()) dao.insertPoints(points)
+                        }
+                        dao.clearActiveSession()
                     }
                 }
             } finally {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                withContext(Dispatchers.Main) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 }
