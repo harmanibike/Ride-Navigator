@@ -344,7 +344,7 @@ private fun HomeScreen(settings: RideSettings, onOpenMap: () -> Unit) {
                 } else if (recording) {
                     Text(
                         if (gpsReady) "GPS stabil • titik jalur mulai direkam"
-                        else "Kalibrasi lokasi: tunggu 3 titik stabil (akurasi ≤25 m)",
+                        else "Kalibrasi lokasi: tunggu 3 titik stabil",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (gpsReady) Color(0xFF16865B) else Color(0xFFE09A24)
                     )
